@@ -16,7 +16,7 @@ export default function Layout({ activePage, onNavigate, children, isFullscreen,
 
     const userRole = user?.role ? String(user.role).toLowerCase() : '';
     const isTenantUser = Boolean(user && !user.isPlatformAdmin && userRole !== 'superadmin');
-    const isAdminOrPemilik = isTenantUser && (userRole === 'admin' || userRole === 'pemilik');
+    const isAdminOrPemilik = isTenantUser && (userRole === 'admin' || userRole === 'pemilik' || userRole === 'owner');
     const offlineSync = useOfflineSync({ enabled: isTenantUser });
 
     // Fetch Notifications (Low Stock, New Tasks, New Services) for tenant users only

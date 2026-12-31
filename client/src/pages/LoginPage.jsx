@@ -31,13 +31,23 @@ import StatusBadge from '../components/ui/StatusBadge';
 import FluidPill from '../components/ui/FluidPill';
 
 export default function LoginPage({ storeSettings, onNavigate, systemInfo }) {
-    const { login } = useAuth();
+    const { login, registerShop } = useAuth();
     const { activeTheme, toggleTheme } = useTheme();
     const prefersReduced = useReducedMotion();
 
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
+    const [showRegister, setShowRegister] = useState(false);
+    const [regForm, setRegForm] = useState({
+        shopName: '',
+        shopCode: '',
+        ownerName: '',
+        email: '',
+        phone: '',
+        username: '',
+        password: '',
+    });
     const [shopId, setShopId] = useState(() => {
         try {
             return localStorage.getItem('last_shop_id') || '';
@@ -120,6 +130,40 @@ export default function LoginPage({ storeSettings, onNavigate, systemInfo }) {
             }
         } catch {
             setError('Terjadi kesalahan pada sistem. Silakan coba lagi.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleRegisterShop = async (e) => {
+        e.preventDefault();
+        setError('');
+        if (isCapacitor && !getServerOrigin()) {
+            setShowServerConfig(true);
+            setError('Atur dan simpan URL Server terlebih dahulu.');
+            return;
+        }
+        if (!regForm.shopName.trim() || !regForm.ownerName.trim() || !regForm.email.trim() || !regForm.username.trim() || !regForm.password) {
+            setError('Lengkapi seluruh data pendaftaran toko.');
+            return;
+        }
+        setLoading(true);
+        try {
+            const payload = {
+                shopName: regForm.shopName.trim(),
+                shopCode: regForm.shopCode.trim() || undefined,
+                ownerName: regForm.ownerName.trim(),
+                email: regForm.email.trim(),
+                phone: regForm.phone.trim() || undefined,
+                username: regForm.username.trim(),
+                password: regForm.password,
+            };
+            const result = await registerShop(payload);
+            if (!result.success) {
+                setError(result.message || 'Gagal mendaftarkan toko.');
+            }
+        } catch {
+            setError('Terjadi kesalahan saat mendaftarkan toko.');
         } finally {
             setLoading(false);
         }
@@ -273,6 +317,119 @@ export default function LoginPage({ storeSettings, onNavigate, systemInfo }) {
                             </div>
                         )}
 
+                        {showRegister ? (
+                            <form onSubmit={handleRegisterShop} className="space-y-3">
+                                <div>
+                                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                                        Nama Toko
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={regForm.shopName}
+                                        onChange={(e) => setRegForm((p) => ({ ...p, shopName: e.target.value }))}
+                                        placeholder="Contoh: Percetakan Maju Jaya"
+                                        className="w-full h-11 bg-[var(--coui-surface-muted)] border border-[var(--coui-border-rim)] rounded-[var(--coui-radius-sm)] px-3.5 text-sm font-medium text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500/25"
+                                    />
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                                            Kode Toko (Opsional)
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={regForm.shopCode}
+                                            onChange={(e) => setRegForm((p) => ({ ...p, shopCode: e.target.value }))}
+                                            placeholder="maju_jaya"
+                                            className="w-full h-11 bg-[var(--coui-surface-muted)] border border-[var(--coui-border-rim)] rounded-[var(--coui-radius-sm)] px-3.5 text-sm font-medium text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500/25"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                                            Nama Pemilik
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={regForm.ownerName}
+                                            onChange={(e) => setRegForm((p) => ({ ...p, ownerName: e.target.value }))}
+                                            placeholder="Budi Santoso"
+                                            className="w-full h-11 bg-[var(--coui-surface-muted)] border border-[var(--coui-border-rim)] rounded-[var(--coui-radius-sm)] px-3.5 text-sm font-medium text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500/25"
+                                        />
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                                            Email
+                                        </label>
+                                        <input
+                                            type="email"
+                                            value={regForm.email}
+                                            onChange={(e) => setRegForm((p) => ({ ...p, email: e.target.value }))}
+                                            placeholder="owner@toko.com"
+                                            className="w-full h-11 bg-[var(--coui-surface-muted)] border border-[var(--coui-border-rim)] rounded-[var(--coui-radius-sm)] px-3.5 text-sm font-medium text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500/25"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                                            No. HP / WA
+                                        </label>
+                                        <input
+                                            type="tel"
+                                            value={regForm.phone}
+                                            onChange={(e) => setRegForm((p) => ({ ...p, phone: e.target.value }))}
+                                            placeholder="0812..."
+                                            className="w-full h-11 bg-[var(--coui-surface-muted)] border border-[var(--coui-border-rim)] rounded-[var(--coui-radius-sm)] px-3.5 text-sm font-medium text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500/25"
+                                        />
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                                            Username Login
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={regForm.username}
+                                            onChange={(e) => setRegForm((p) => ({ ...p, username: e.target.value }))}
+                                            placeholder="admin"
+                                            className="w-full h-11 bg-[var(--coui-surface-muted)] border border-[var(--coui-border-rim)] rounded-[var(--coui-radius-sm)] px-3.5 text-sm font-medium text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500/25"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                                            Kata Sandi (min. 6)
+                                        </label>
+                                        <input
+                                            type="password"
+                                            value={regForm.password}
+                                            onChange={(e) => setRegForm((p) => ({ ...p, password: e.target.value }))}
+                                            placeholder="••••••"
+                                            className="w-full h-11 bg-[var(--coui-surface-muted)] border border-[var(--coui-border-rim)] rounded-[var(--coui-radius-sm)] px-3.5 text-sm font-medium text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500/25"
+                                        />
+                                    </div>
+                                </div>
+                                <Button
+                                    type="submit"
+                                    variant="primary"
+                                    size="lg"
+                                    loading={loading}
+                                    className="w-full mt-2 uppercase tracking-wider text-xs font-bold"
+                                >
+                                    {loading ? 'Mendaftarkan Toko...' : 'Buat Toko & Masuk'}
+                                </Button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setError('');
+                                        setShowRegister(false);
+                                    }}
+                                    className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                                >
+                                    Sudah punya toko? Kembali ke Login
+                                </button>
+                            </form>
+                        ) : (
                         <form onSubmit={handleLogin} className="space-y-4">
                             {isSaaS && (
                                 <div>
@@ -369,7 +526,20 @@ export default function LoginPage({ storeSettings, onNavigate, systemInfo }) {
                             >
                                 {loading ? 'Memverifikasi...' : 'Masuk Sistem'}
                             </Button>
+                            {isSaaS && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setError('');
+                                        setShowRegister(true);
+                                    }}
+                                    className="w-full py-2 text-xs font-bold text-[#0b63c7] dark:text-sky-400 hover:underline cursor-pointer"
+                                >
+                                    Belum punya toko? Daftar Toko Baru (Gratis Trial 14 Hari)
+                                </button>
+                            )}
                         </form>
+                        )}
                     </div>
                 </Card>
 

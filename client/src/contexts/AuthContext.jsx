@@ -92,11 +92,36 @@ export const AuthProvider = ({ children }) => {
         }
     }, []);
 
+    const registerShop = useCallback(async (payload) => {
+        try {
+            const response = await api.post('/auth/register-shop', payload);
+            const { token, user: userData, shop } = response.data;
+            const resolvedShopId = shop?.shopCode || payload.shopCode || '';
+            const session = {
+                ...userData,
+                shopId: resolvedShopId,
+                shopName: shop?.name,
+                token,
+                sessionStartTime: Date.now(),
+            };
+            setUser(session);
+            localStorage.setItem('pos_session', JSON.stringify(session));
+            if (resolvedShopId) localStorage.setItem('last_shop_id', resolvedShopId);
+            return { success: true, user: session, shop };
+        } catch (error) {
+            console.error('AuthContext: Register shop failed:', error);
+            return {
+                success: false,
+                message: error.response?.data?.message || 'Gagal mendaftarkan toko baru.',
+            };
+        }
+    }, []);
+
     const hasAccess = useCallback((requiredRoles) => {
         if (!user) return false;
         if (user.isPlatformAdmin) return true;
         const userRole = user.role ? String(user.role).toLowerCase() : '';
-        if (userRole === 'admin' || userRole === 'pemilik') return true;
+        if (userRole === 'admin' || userRole === 'pemilik' || userRole === 'owner') return true;
         if (!Array.isArray(requiredRoles) || requiredRoles.length === 0) return true;
         return requiredRoles.map((r) => String(r).toLowerCase()).includes(userRole);
     }, [user]);
@@ -115,7 +140,7 @@ export const AuthProvider = ({ children }) => {
     }, []);
 
     return (
-        <AuthContext.Provider value={{ user, loading, login, superAdminLogin, logout, hasAccess, updateUser }}>
+        <AuthContext.Provider value={{ user, loading, login, registerShop, superAdminLogin, logout, hasAccess, updateUser }}>
             {children}
         </AuthContext.Provider>
     );

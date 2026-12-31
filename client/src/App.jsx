@@ -62,7 +62,7 @@ function parseRouteHash(hashValue) {
 }
 
 function getRoleDefaultRoute(user) {
-    if (!user) return 'login';
+    if (!user) return isNativeCapacitor() ? 'login' : 'landing';
     if (user.isPlatformAdmin || user.role === 'SUPERADMIN') return 'superadmin-dashboard';
     const role = user.role ? String(user.role).toLowerCase() : '';
     if (role === 'desainer') return 'dashboard-desainer';

@@ -63,7 +63,7 @@ export default function TopNav({
     const profileRef = useRef(null);
 
     const userRole = user?.role ? String(user.role).toLowerCase() : '';
-    const isAdminOrPemilik = userRole === 'admin' || userRole === 'pemilik';
+    const isAdminOrPemilik = userRole === 'admin' || userRole === 'pemilik' || userRole === 'owner';
     const logoUrl = resolveAssetUrl(storeSettings?.logo);
 
     useEffect(() => {
