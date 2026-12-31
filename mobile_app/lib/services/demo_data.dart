@@ -1,0 +1,165 @@
+import '../models/models.dart';
+
+class DemoData {
+  static final ShopInfo demoShop = const ShopInfo(
+    id: 'demo-shop',
+    shopCode: 'abadi_jaya_demo',
+    name: 'Abadi Jaya Percetakan (Demo)',
+    schemaName: 'tenant_abadi_jaya_demo',
+    subscriptionPlan: 'demo',
+  );
+
+  static final UserInfo demoUser = const UserInfo(
+    id: 'demo-user',
+    username: 'owner',
+    name: 'Owner Demo',
+    role: 'owner',
+  );
+
+  static final List<ProductItem> products = [
+    const ProductItem(
+      id: 'p1',
+      code: 'FC-A4',
+      name: 'Fotocopy A4 HVS 75g',
+      categoryName: 'Cetak Digital',
+      sellPrice: 300,
+      stock: 9999,
+      unit: 'lbr',
+      emoji: '📄',
+      isService: true,
+    ),
+    const ProductItem(
+      id: 'p2',
+      code: 'PR-A3C',
+      name: 'Print A3+ Art Paper 260g',
+      categoryName: 'Cetak Digital',
+      sellPrice: 5000,
+      stock: 420,
+      unit: 'lbr',
+      emoji: '🖼️',
+    ),
+    const ProductItem(
+      id: 'p3',
+      code: 'BN-FLEXI',
+      name: 'Banner Flexi 280g',
+      categoryName: 'Banner & Spanduk',
+      sellPrice: 20000,
+      stock: 100,
+      unit: 'm2',
+      emoji: '🚩',
+      isService: true,
+    ),
+    const ProductItem(
+      id: 'p4',
+      code: 'ST-KRM',
+      name: 'Stiker Chromo A3+',
+      categoryName: 'Stiker & Label',
+      sellPrice: 7000,
+      stock: 180,
+      unit: 'lbr',
+      emoji: '🏷️',
+    ),
+    const ProductItem(
+      id: 'p5',
+      code: 'KN-BOX',
+      name: 'Kartu Nama 2 Sisi (1 Box)',
+      categoryName: 'Cetak Offset',
+      sellPrice: 35000,
+      stock: 50,
+      unit: 'box',
+      emoji: '💳',
+    ),
+    const ProductItem(
+      id: 'p6',
+      code: 'DS-STD',
+      name: 'Jasa Desain Standar',
+      categoryName: 'Jasa Desain',
+      sellPrice: 25000,
+      stock: 999,
+      unit: 'jasa',
+      emoji: '🎨',
+      isService: true,
+    ),
+  ];
+
+  static final List<CustomerItem> customers = [
+    const CustomerItem(id: 'c1', name: 'Budi Santoso', phone: '081234567890', company: 'CV Maju Jaya'),
+    const CustomerItem(id: 'c2', name: 'Siti Rahma', phone: '085698765432', company: 'Toko Berkah'),
+    const CustomerItem(id: 'c3', name: 'Andi Wijaya', phone: '082144556677', company: 'Panitia Event'),
+  ];
+
+  static final List<SpkOrder> spkOrders = [
+    SpkOrder(
+      id: 's1',
+      spkNumber: 'SPK-202612-1041',
+      customerName: 'Budi Santoso',
+      customerPhone: '081234567890',
+      productName: 'Spanduk Promo 3x1m',
+      productQty: 2,
+      productUnit: 'pcs',
+      kategori: 'Banner & Spanduk',
+      priority: 'Urgent',
+      status: 'printing',
+      deadline: '2026-12-30',
+      totalAmount: 120000,
+      dpAmount: 60000,
+      remainingAmount: 60000,
+      specsNotes: 'Mata ayam 4 sudut',
+    ),
+    SpkOrder(
+      id: 's2',
+      spkNumber: 'SPK-202612-1042',
+      customerName: 'Siti Rahma',
+      customerPhone: '085698765432',
+      productName: 'Stiker Kemasan Bulat 5cm',
+      productQty: 20,
+      productUnit: 'lbr',
+      kategori: 'Stiker & Label',
+      priority: 'Normal',
+      status: 'design',
+      deadline: '2026-12-31',
+      totalAmount: 165000,
+      dpAmount: 100000,
+      remainingAmount: 65000,
+      specsNotes: 'Kiss cut + laminasi glossy',
+    ),
+    SpkOrder(
+      id: 's3',
+      spkNumber: 'SPK-202612-1039',
+      customerName: 'Andi Wijaya',
+      customerPhone: '082144556677',
+      productName: 'Brosur A5 Lipat 2',
+      productQty: 500,
+      productUnit: 'lbr',
+      kategori: 'Cetak Offset',
+      priority: 'Tinggi',
+      status: 'ready',
+      deadline: '2026-12-29',
+      totalAmount: 350000,
+      dpAmount: 350000,
+      remainingAmount: 0,
+      specsNotes: 'Siap diambil di kasir',
+    ),
+  ];
+
+  static final List<Map<String, dynamic>> transactions = [
+    {
+      'invoiceNumber': 'INV-20261229-8821',
+      'customerName': 'Budi Santoso',
+      'total': 120000,
+      'paidAmount': 60000,
+      'paymentStatus': 'dp',
+      'paymentMethod': 'qris',
+      'created_at': DateTime.now().subtract(const Duration(minutes: 42)).toIso8601String(),
+    },
+    {
+      'invoiceNumber': 'INV-20261229-8819',
+      'customerName': 'Pelanggan Umum',
+      'total': 45000,
+      'paidAmount': 50000,
+      'paymentStatus': 'paid',
+      'paymentMethod': 'cash',
+      'created_at': DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
+    },
+  ];
+}
