@@ -51,13 +51,13 @@ export default function ConfirmationModal({
         <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 sm:p-6 overflow-x-hidden overflow-y-auto outline-none focus:outline-none">
             {/* Backdrop */}
             <div
-                className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity duration-300 animate-in fade-in"
+                className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm transition-opacity duration-300 animate-in fade-in"
                 onClick={onClose}
             ></div>
 
             {/* Modal Container */}
             <div className="relative w-full max-w-md mx-auto z-50 animate-in zoom-in-95 fade-in duration-200">
-                <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="bg-white dark:bg-[#0d1726] rounded-2xl shadow-2xl border border-blue-200/80 dark:border-blue-900/50 overflow-hidden">
 
                     {/* Header Decoration */}
                     <div className={`h-2 w-full ${config.btn.split(' ')[0]}`}></div>

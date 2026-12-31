@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import api from '../../services/api';
 import { FiPrinter, FiUsers, FiCheckSquare, FiSquare, FiSearch, FiCreditCard, FiRefreshCw } from 'react-icons/fi';
+import ViewModeToggle from '../ui/ViewModeToggle';
 
 const CARD_W = 86, CARD_H = 54, BLEED = 3;
 const CARD_W_B = CARD_W + BLEED * 2; // 92mm
@@ -182,6 +183,7 @@ export default function MemberCardSettings({ storeName, storeAddress, storePhone
     const [loading, setLoading] = useState(true);
     const [showPreview, setShowPreview] = useState(false);
     const [previewSide, setPreviewSide] = useState('front');
+    const [viewMode, setViewMode] = useState('card');
     const printRef = useRef(null);
 
     const storeInfo = {
@@ -240,64 +242,94 @@ export default function MemberCardSettings({ storeName, storeAddress, storePhone
     };
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-4 pb-8">
             {/* Control Panel */}
-            <div className="bg-white/80 backdrop-blur-xl dark:bg-slate-900/80 rounded-[2rem] shadow-sm border border-slate-200 dark:border-slate-800 p-8 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 rounded-full blur-[40px] pointer-events-none" />
-                <div className="flex items-center gap-4 mb-6 relative z-10">
-                    <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/30 text-blue-600 flex items-center justify-center shadow-sm"><FiCreditCard size={24} /></div>
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+                <div className="flex items-center gap-2.5 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+                    <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-600 flex items-center justify-center shrink-0"><FiCreditCard size={16} /></div>
                     <div>
-                        <h3 className="text-xl font-bold text-slate-800 dark:text-white">Cetak Kartu Member</h3>
-                        <p className="text-sm text-slate-500">Pilih pelanggan → cetak kartu member 86×54mm (kertas ID Card 200×300mm)</p>
+                        <h3 className="text-sm font-bold text-slate-800 dark:text-white">Cetak Kartu Member</h3>
+                        <p className="text-[11px] text-slate-500">Pilih pelanggan untuk cetak kartu 86×54mm (kertas ID Card 200×300mm)</p>
                     </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3 mb-5 relative z-10">
+                <div className="flex flex-col sm:flex-row gap-2.5 mb-3">
                     <div className="relative flex-1">
-                        <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                        <input type="text" placeholder="Cari nama atau nomor HP..." value={search} onChange={e => setSearch(e.target.value)} className="w-full pl-11 pr-5 py-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-blue-500 transition-all" />
+                        <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                        <input type="text" placeholder="Cari nama atau nomor HP..." value={search} onChange={e => setSearch(e.target.value)} className="w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 dark:text-white" />
                     </div>
-                    <button onClick={selectAll} className="px-5 py-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-slate-700 transition-all flex items-center gap-2 whitespace-nowrap">
-                        {selected.length === filtered.length ? <FiCheckSquare size={16} /> : <FiSquare size={16} />}
-                        {selected.length === filtered.length ? 'Batal Pilih' : 'Pilih Semua'}
+                    <button type="button" onClick={selectAll} className="h-9 px-3.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5 whitespace-nowrap">
+                        {selected.length === filtered.length && filtered.length > 0 ? <FiCheckSquare size={14} /> : <FiSquare size={14} />}
+                        {selected.length === filtered.length && filtered.length > 0 ? 'Batal Pilih' : 'Pilih Semua'}
                     </button>
-                    <button onClick={handlePreview} disabled={selected.length === 0} className="px-6 py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-xs uppercase tracking-widest shadow-xl shadow-blue-500/20 transition-all flex items-center gap-2 whitespace-nowrap">
-                        <FiPrinter size={16} /> Cetak {selected.length > 0 ? `(${selected.length})` : ''}
+                    <button type="button" onClick={handlePreview} disabled={selected.length === 0} className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:cursor-not-allowed text-white font-semibold text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap">
+                        <FiPrinter size={14} /> Cetak {selected.length > 0 ? `(${selected.length})` : ''}
                     </button>
                 </div>
 
-                <div className="flex gap-4 mb-5 relative z-10">
-                    <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl px-4 py-2 text-xs font-bold text-blue-600"><FiUsers className="inline mr-1" size={14} /> {customers.length} Pelanggan</div>
-                    <div className="bg-emerald-50 dark:bg-emerald-900/20 rounded-xl px-4 py-2 text-xs font-bold text-emerald-600"><FiCreditCard className="inline mr-1" size={14} /> {selected.length} Dipilih</div>
-                    <div className="bg-amber-50 dark:bg-amber-900/20 rounded-xl px-4 py-2 text-xs font-bold text-amber-600">📄 {Math.ceil(selected.length / PER_SHEET) || 0} Lembar</div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div className="flex flex-wrap gap-2">
+                        <span className="bg-blue-50 dark:bg-blue-900/20 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 tabular-nums"><FiUsers className="inline mr-1" size={12} /> {customers.length} Pelanggan</span>
+                        <span className="bg-emerald-50 dark:bg-emerald-900/20 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums"><FiCreditCard className="inline mr-1" size={12} /> {selected.length} Dipilih</span>
+                        <span className="bg-amber-50 dark:bg-amber-900/20 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 tabular-nums">{Math.ceil(selected.length / PER_SHEET) || 0} Lembar Kertas</span>
+                    </div>
+                    <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
                 </div>
 
-                <div className="max-h-[400px] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 relative z-10">
+                <div className="max-h-[400px] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 p-2.5">
                     {loading ? (
-                        <div className="p-8 text-center text-slate-400"><FiRefreshCw className="animate-spin inline mr-2" /> Memuat...</div>
+                        <div className="p-6 text-center text-xs text-slate-400"><FiRefreshCw className="animate-spin inline mr-1.5" /> Memuat...</div>
                     ) : filtered.length === 0 ? (
-                        <div className="p-8 text-center text-slate-400 text-sm">Tidak ada pelanggan ditemukan</div>
+                        <div className="p-6 text-center text-slate-400 text-xs">Tidak ada pelanggan ditemukan</div>
+                    ) : viewMode === 'card' ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                            {filtered.map(c => {
+                                const sel = selected.includes(c.id);
+                                return (
+                                    <div
+                                        key={c.id}
+                                        onClick={() => toggleSelect(c.id)}
+                                        className={`cursor-pointer rounded-xl border p-3 flex flex-col justify-between gap-2 transition-colors ${sel
+                                            ? 'bg-blue-50/70 dark:bg-blue-900/25 border-blue-500'
+                                            : 'bg-slate-50/70 dark:bg-slate-900/50 border-slate-200/80 dark:border-slate-800 hover:border-blue-400/70'
+                                            }`}
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                {sel ? <FiCheckSquare className="text-blue-600 shrink-0" size={16} /> : <FiSquare className="text-slate-300 dark:text-slate-600 shrink-0" size={16} />}
+                                                <h4 className="text-xs font-bold text-slate-800 dark:text-white uppercase truncate">{c.name}</h4>
+                                            </div>
+                                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider text-white shrink-0" style={{ background: typeColor(c.type) }}>{typeLabel(c.type)}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between text-[11px] pt-1.5 border-t border-slate-200/70 dark:border-slate-800 tabular-nums">
+                                            <span className="text-slate-500">{c.phone || '-'}</span>
+                                            <span className="font-semibold text-slate-700 dark:text-slate-200">{c.total_trx || 0} Trx</span>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
                     ) : (
-                        <table className="w-full text-sm">
-                            <thead className="bg-slate-50 dark:bg-slate-800/80 sticky top-0 z-10">
+                        <table className="w-full text-xs">
+                            <thead className="bg-slate-50 dark:bg-slate-800/80 sticky top-0 z-10 border-b border-slate-200 dark:border-slate-700">
                                 <tr>
-                                    <th className="px-4 py-3 text-left w-10"></th>
-                                    <th className="px-4 py-3 text-left text-[10px] font-black text-slate-500 uppercase tracking-widest">Nama</th>
-                                    <th className="px-4 py-3 text-left text-[10px] font-black text-slate-500 uppercase tracking-widest">No. HP</th>
-                                    <th className="px-4 py-3 text-center text-[10px] font-black text-slate-500 uppercase tracking-widest">Tipe</th>
-                                    <th className="px-4 py-3 text-right text-[10px] font-black text-slate-500 uppercase tracking-widest">Total TRX</th>
+                                    <th className="px-3 py-2 text-left w-9"></th>
+                                    <th className="px-3 py-2 text-left text-[11px] font-bold text-slate-500 uppercase tracking-wider">Nama</th>
+                                    <th className="px-3 py-2 text-left text-[11px] font-bold text-slate-500 uppercase tracking-wider">No. HP</th>
+                                    <th className="px-3 py-2 text-center text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tipe</th>
+                                    <th className="px-3 py-2 text-right text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total TRX</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {filtered.map(c => {
                                     const sel = selected.includes(c.id);
                                     return (
-                                        <tr key={c.id} onClick={() => toggleSelect(c.id)} className={`cursor-pointer transition-all ${sel ? 'bg-blue-50 dark:bg-blue-900/20' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'}`}>
-                                            <td className="px-4 py-3">{sel ? <FiCheckSquare className="text-blue-600" size={18} /> : <FiSquare className="text-slate-300" size={18} />}</td>
-                                            <td className="px-4 py-3 font-bold text-slate-800 dark:text-white uppercase text-xs">{c.name}</td>
-                                            <td className="px-4 py-3 text-slate-500 font-mono text-xs">{c.phone || '-'}</td>
-                                            <td className="px-4 py-3 text-center"><span className="px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest text-white" style={{ background: typeColor(c.type) }}>{typeLabel(c.type)}</span></td>
-                                            <td className="px-4 py-3 text-right font-bold text-slate-600 text-xs">{c.total_trx || 0}</td>
+                                        <tr key={c.id} onClick={() => toggleSelect(c.id)} className={`cursor-pointer transition-colors ${sel ? 'bg-blue-50 dark:bg-blue-900/20' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'}`}>
+                                            <td className="px-3 py-2">{sel ? <FiCheckSquare className="text-blue-600" size={16} /> : <FiSquare className="text-slate-300 dark:text-slate-600" size={16} />}</td>
+                                            <td className="px-3 py-2 font-semibold text-slate-800 dark:text-white uppercase">{c.name}</td>
+                                            <td className="px-3 py-2 text-slate-500 tabular-nums">{c.phone || '-'}</td>
+                                            <td className="px-3 py-2 text-center"><span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider text-white" style={{ background: typeColor(c.type) }}>{typeLabel(c.type)}</span></td>
+                                            <td className="px-3 py-2 text-right font-semibold text-slate-600 dark:text-slate-300 tabular-nums">{c.total_trx || 0}</td>
                                         </tr>
                                     );
                                 })}
@@ -309,18 +341,18 @@ export default function MemberCardSettings({ storeName, storeAddress, storePhone
 
             {/* Live Card Preview */}
             {selected.length > 0 && (
-                <div className="bg-white/80 backdrop-blur-xl dark:bg-slate-900/80 rounded-[2rem] shadow-sm border border-slate-200 dark:border-slate-800 p-8">
-                    <h4 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-widest mb-4">🔍 Preview Kartu</h4>
-                    <div className="flex flex-wrap gap-6 justify-center">
+                <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+                    <h4 className="text-xs font-bold text-slate-700 dark:text-white uppercase tracking-wider mb-3">Preview Kartu Terpilih</h4>
+                    <div className="flex flex-wrap gap-4 justify-center">
                         <div>
-                            <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest text-center mb-2">DEPAN</p>
-                            <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+                            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider text-center mb-1.5">Depan</p>
+                            <div style={{ border: '1px solid #e2e8f0', borderRadius: '6px', overflow: 'hidden' }}>
                                 <CardFront customer={selectedCustomers[0]} storeInfo={storeInfo} />
                             </div>
                         </div>
                         <div>
-                            <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest text-center mb-2">BELAKANG</p>
-                            <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+                            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider text-center mb-1.5">Belakang</p>
+                            <div style={{ border: '1px solid #e2e8f0', borderRadius: '6px', overflow: 'hidden' }}>
                                 <CardBack storeInfo={storeInfo} />
                             </div>
                         </div>
@@ -331,30 +363,27 @@ export default function MemberCardSettings({ storeName, storeAddress, storePhone
             {/* ══════ PRINT PREVIEW MODAL ══════ */}
             {showPreview && (
                 <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[9999] flex flex-col">
-                    {/* Modal Header */}
-                    <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 py-4 flex items-center justify-between shrink-0">
-                        <div className="flex items-center gap-4">
-                            <FiPrinter className="text-blue-600" size={20} />
+                    <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between shrink-0">
+                        <div className="flex items-center gap-2.5">
+                            <FiPrinter className="text-blue-600" size={18} />
                             <div>
-                                <h3 className="font-black text-slate-800 dark:text-white text-sm uppercase tracking-widest">Print Preview — Kartu Member</h3>
-                                <p className="text-[10px] text-slate-400 mt-0.5">{selectedCustomers.length} kartu • {sheets.length} lembar • Kertas {PAPER_W}×{PAPER_H}mm</p>
+                                <h3 className="font-bold text-slate-800 dark:text-white text-xs uppercase tracking-wider">Print Preview — Kartu Member</h3>
+                                <p className="text-[11px] text-slate-400 tabular-nums">{selectedCustomers.length} kartu • {sheets.length} lembar • {PAPER_W}×{PAPER_H}mm</p>
                             </div>
                         </div>
-                        <div className="flex items-center gap-3">
-                            {/* Side toggle */}
-                            <div className="flex bg-slate-100 dark:bg-slate-800 rounded-xl overflow-hidden">
-                                <button onClick={() => setPreviewSide('front')} className={`px-4 py-2 text-xs font-bold uppercase tracking-widest transition-all ${previewSide === 'front' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-700'}`}>Depan</button>
-                                <button onClick={() => setPreviewSide('back')} className={`px-4 py-2 text-xs font-bold uppercase tracking-widest transition-all ${previewSide === 'back' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-700'}`}>Belakang</button>
+                        <div className="flex items-center gap-2">
+                            <div className="flex bg-slate-100 dark:bg-slate-800 rounded-lg overflow-hidden">
+                                <button type="button" onClick={() => setPreviewSide('front')} className={`px-3 py-1.5 text-xs font-semibold transition-colors ${previewSide === 'front' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-700'}`}>Depan</button>
+                                <button type="button" onClick={() => setPreviewSide('back')} className={`px-3 py-1.5 text-xs font-semibold transition-colors ${previewSide === 'back' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-700'}`}>Belakang</button>
                             </div>
-                            <button onClick={handlePrintFromPreview} className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-blue-500/20 transition-all flex items-center gap-2">
-                                <FiPrinter size={14} /> Cetak Sekarang
+                            <button type="button" onClick={handlePrintFromPreview} className="h-8 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-colors flex items-center gap-1.5">
+                                <FiPrinter size={13} /> Cetak
                             </button>
-                            <button onClick={() => setShowPreview(false)} className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:bg-red-100 hover:text-red-500 flex items-center justify-center transition-all text-lg font-bold">✕</button>
+                            <button type="button" onClick={() => setShowPreview(false)} className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 hover:bg-rose-100 hover:text-rose-500 flex items-center justify-center transition-colors text-sm font-bold">✕</button>
                         </div>
                     </div>
 
-                    {/* Preview Body - scrollable */}
-                    <div className="flex-1 overflow-auto p-8 flex flex-col items-center gap-8" style={{ background: '#525659' }}>
+                    <div className="flex-1 overflow-auto p-6 flex flex-col items-center gap-6" style={{ background: '#525659' }}>
                         {sheets.map((group, si) => (
                             <div key={si} style={{ transform: 'scale(0.5)', transformOrigin: 'top center', marginBottom: '-300px' }}>
                                 <PrintSheet customers={group} storeInfo={storeInfo} side={previewSide} />
@@ -364,7 +393,6 @@ export default function MemberCardSettings({ storeName, storeAddress, storePhone
                 </div>
             )}
 
-            {/* Hidden print content (for new window print) */}
             <div ref={printRef} style={{ position: 'absolute', left: '-99999px', top: 0 }}>
                 {sheets.map((g, i) => <PrintSheet key={`f-${i}`} customers={g} storeInfo={storeInfo} side="front" />)}
                 {sheets.map((g, i) => <PrintSheet key={`b-${i}`} customers={g} storeInfo={storeInfo} side="back" />)}

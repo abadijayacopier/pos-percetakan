@@ -1,38 +1,30 @@
 import { useState, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
     FiPackage, FiPlus, FiTrash2, FiSave, FiSearch,
     FiCalendar, FiUser, FiFileText, FiArrowLeft, FiShoppingCart, FiCheckCircle,
-    FiAlertCircle, FiCheck, FiX, FiList, FiClock, FiEye, FiTrash2 as FiTrashAlt,
-    FiAlertTriangle, FiDollarSign, FiRefreshCw, FiTruck,
-    FiChevronRight, FiActivity, FiArrowUpRight, FiTarget,
-    FiZap, FiPieChart, FiTrendingUp
+    FiAlertCircle, FiCheck, FiX, FiList, FiClock, FiEye,
+    FiAlertTriangle, FiRefreshCw
 } from 'react-icons/fi';
 import Swal from 'sweetalert2';
 import api from '../services/api';
 import { formatRupiah } from '../utils';
+import PageHeader from '../components/ui/PageHeader';
+import ViewModeToggle from '../components/ui/ViewModeToggle';
 
 function Toast({ msg, type, onClose }) {
     useEffect(() => {
-        const timer = setTimeout(() => {
-            onClose();
-        }, 3000);
+        const timer = setTimeout(onClose, 3000);
         return () => clearTimeout(timer);
     }, [onClose]);
 
     return (
-        <motion.div
-            initial={{ opacity: 0, y: 50, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.9 }}
-            className={`fixed bottom-6 right-6 z-[9999] px-6 py-4 rounded-2xl font-bold shadow-2xl flex items-center gap-3 text-white backdrop-blur-xl border border-white/20 ${type === 'error' ? 'bg-rose-500/90 shadow-rose-500/20' : 'bg-emerald-500/90 shadow-emerald-500/20'}`}
-        >
-            {type === 'error' ? <FiAlertCircle size={20} /> : <FiCheck size={20} />}
-            <span className="text-sm flex-1">{msg}</span>
-            <button onClick={onClose} className="p-1.5 rounded-full hover:bg-white/20 transition-colors">
-                <FiX size={16} />
+        <div className={`fixed bottom-5 right-5 z-[9999] px-4 py-2.5 rounded-lg font-semibold shadow-lg flex items-center gap-2 text-white text-xs ${type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'}`}>
+            {type === 'error' ? <FiAlertCircle size={15} /> : <FiCheck size={15} />}
+            <span>{msg}</span>
+            <button onClick={onClose} className="p-0.5 rounded hover:bg-white/20">
+                <FiX size={13} />
             </button>
-        </motion.div>
+        </div>
     );
 }
 
@@ -40,17 +32,16 @@ export default function PurchasingPage({ onNavigate }) {
     const [saving, setSaving] = useState(false);
     const [toastMsg, setToastMsg] = useState(null);
     const [showSuccess, setShowSuccess] = useState(false);
-    const [activeTab, setActiveTab] = useState('entry'); // 'entry' | 'history'
+    const [activeTab, setActiveTab] = useState('entry');
     const [purchaseHistory, setPurchaseHistory] = useState([]);
     const [loadingHistory, setLoadingHistory] = useState(false);
     const [viewDetail, setViewDetail] = useState(null);
+    const [viewMode, setViewMode] = useState('card');
 
-    // Master Data
     const [products, setProducts] = useState([]);
     const [materials, setMaterials] = useState([]);
     const [suppliers, setSuppliers] = useState([]);
 
-    // Form Data
     const [form, setForm] = useState({
         supplier_id: '',
         date: new Date().toISOString().split('T')[0],
@@ -59,16 +50,12 @@ export default function PurchasingPage({ onNavigate }) {
     });
 
     const [items, setItems] = useState([]);
-
-    // Search Drawer
     const [searchQuery, setSearchQuery] = useState('');
-    const [showSearch, setShowSearch] = useState(false);
     const [showLowStock, setShowLowStock] = useState(false);
 
     useEffect(() => {
         const loadData = async () => {
             try {
-                // Load Backend Products, Materials & Suppliers
                 const [prodRes, matRes, supRes] = await Promise.all([
                     api.get('/products'),
                     api.get('/materials'),
@@ -77,15 +64,12 @@ export default function PurchasingPage({ onNavigate }) {
                 setProducts(prodRes.data || []);
                 setMaterials(matRes.data || []);
 
-                // Fix: /suppliers endpoint wraps the array in a "data" property
                 const suppliersData = supRes.data?.data || supRes.data;
                 setSuppliers(Array.isArray(suppliersData) ? suppliersData : []);
             } catch (error) {
                 const errMsg = error.response?.data?.message || error.message || 'Unknown error';
-                console.error('[PurchasingPage] Error:', error, 'Response:', error.response);
+                console.error('[PurchasingPage] Error:', error);
                 showToast(`Gagal memuat data master: ${errMsg}`, 'error');
-                // Use Swal to force show the error if it's critical
-                if (window.Swal) window.Swal.fire('Error', `Detail: ${errMsg}`, 'error');
             }
         };
         loadData();
@@ -124,13 +108,6 @@ export default function PurchasingPage({ onNavigate }) {
             showCancelButton: true,
             confirmButtonText: 'Ya, Hapus',
             cancelButtonText: 'Batal',
-            customClass: {
-                popup: 'dark:bg-slate-800 dark:text-white rounded-3xl',
-                title: 'dark:text-white',
-                confirmButton: 'bg-rose-500 hover:bg-rose-600 text-white font-bold py-3 px-6 rounded-xl ml-3',
-                cancelButton: 'bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3 px-6 rounded-xl'
-            },
-            buttonsStyling: false
         }).then(async (result) => {
             if (result.isConfirmed) {
                 try {
@@ -192,14 +169,13 @@ export default function PurchasingPage({ onNavigate }) {
     }, [products, materials]);
 
     const handleAddLowStock = () => {
-        if (lowStockItems.length === 0) return showToast('Tidak ada barang dengan stok rendah', 'warn');
-        
+        if (lowStockItems.length === 0) return showToast('Tidak ada barang dengan stok rendah', 'error');
+
         setItems(prev => {
             const newItems = [...prev];
             lowStockItems.forEach(lowItem => {
                 const exists = newItems.find(i => String(i.id) === String(lowItem.id) && i.type === lowItem.type);
                 if (!exists) {
-                    // Suggested restock qty: (minStock * 2) - currentStock or at least 1
                     const suggestedQty = Math.max(1, (lowItem.minStock * 2) - lowItem.stock);
                     newItems.push({ ...lowItem, qty: suggestedQty, cost: 0, subtotal: 0 });
                 }
@@ -222,7 +198,6 @@ export default function PurchasingPage({ onNavigate }) {
             return [...prev, { ...option, qty: 1, cost: 0, subtotal: 0 }];
         });
         showToast(`Berhasil menambah: ${option.name}`, 'success');
-        // We removed setShowSearch(false) to allow adding multiple items and avoid race conditions
     };
 
     const updateItem = (index, field, value) => {
@@ -270,593 +245,469 @@ export default function PurchasingPage({ onNavigate }) {
 
     if (showSuccess) {
         return (
-            <div className="h-full bg-slate-50 dark:bg-[#0b0f1a] flex flex-col items-center justify-center p-6 relative overflow-hidden">
-                {/* Ambient Grid Background */}
-                <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none" />
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-emerald-500/20 rounded-full blur-[100px] pointer-events-none" />
-
-                <motion.div
-                    initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', bounce: 0.5 }}
-                    className="relative z-10 w-32 h-32 bg-white/80 dark:bg-emerald-500/10 backdrop-blur-xl text-emerald-500 rounded-full flex items-center justify-center mb-8 shadow-2xl shadow-emerald-500/20 border-8 border-white/50 dark:border-emerald-500/20"
-                >
-                    <FiCheckCircle size={64} />
-                </motion.div>
-
-                <motion.h1
-                    initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.1 }}
-                    className="relative z-10 text-4xl font-black text-slate-800 dark:text-white mb-3"
-                >
-                    Penerimaan Berhasil!
-                </motion.h1>
-                <motion.p
-                    initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }}
-                    className="relative z-10 text-slate-500 dark:text-slate-400 text-center max-w-lg mb-12 leading-relaxed font-medium text-lg"
-                >
-                    Stok barang telah ditambahkan dan riwayat pembelian berhasil dicatat ke dalam sistem. Harga HPP juga telah diperbarui sesuai faktur.
-                </motion.p>
-
-                <motion.div
-                    initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }}
-                    className="relative z-10 flex gap-4"
-                >
+            <div className="p-6 max-w-lg mx-auto my-12 bg-white dark:bg-[#111c2e] rounded-xl border border-slate-200 dark:border-slate-800 text-center space-y-4">
+                <div className="size-14 bg-emerald-500/15 text-emerald-600 rounded-xl flex items-center justify-center mx-auto">
+                    <FiCheckCircle size={30} />
+                </div>
+                <h1 className="text-xl font-bold text-slate-900 dark:text-white">Penerimaan Berhasil!</h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Stok barang telah ditambahkan dan riwayat pembelian berhasil dicatat. Harga HPP telah diperbarui sesuai faktur.
+                </p>
+                <div className="flex flex-wrap justify-center gap-2 pt-2">
                     <button
                         onClick={() => onNavigate('dashboard')}
-                        className="px-8 py-4 bg-white/80 dark:bg-slate-800/80 backdrop-blur-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all shadow-sm"
+                        className="h-9 px-3.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
                     >
                         Ke Beranda
                     </button>
                     <button
                         onClick={() => { setShowSuccess(false); setActiveTab('history'); fetchHistory(); }}
-                        className="px-8 py-4 bg-emerald-600/90 backdrop-blur-md text-white font-bold rounded-2xl hover:bg-emerald-600 shadow-xl shadow-emerald-500/30 transition-all active:scale-95 flex items-center gap-2"
+                        className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
                     >
-                        <FiList size={18} /> Lihat Riwayat
+                        <FiList size={14} /> Lihat Riwayat
                     </button>
                     <button
                         onClick={() => setShowSuccess(false)}
-                        className="px-8 py-4 bg-blue-600/90 backdrop-blur-md text-white font-bold rounded-2xl hover:bg-blue-600 shadow-xl shadow-blue-500/30 transition-all active:scale-95 flex items-center gap-2"
+                        className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5"
                     >
-                        <FiShoppingCart size={18} /> Catat Pembelian Baru
+                        <FiShoppingCart size={14} /> Pembelian Baru
                     </button>
-                </motion.div>
+                </div>
             </div>
         );
     }
 
     return (
-        <div className="flex flex-col h-full bg-slate-50 dark:bg-[#0b0f1a] relative overflow-hidden font-inter">
-            {/* Mesh Gradient Background */}
-            <div className="mesh-bg" />
-
-            {/* Floating Low Stock Alert */}
-            <AnimatePresence>
-                {lowStockItems.length > 0 && activeTab === 'entry' && (
-                    <motion.div
-                        initial={{ opacity: 0, y: -20, scale: 0.9 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.9 }}
-                        className="absolute top-24 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-4 px-6 py-4 bg-white/80 dark:bg-slate-900/80 backdrop-blur-2xl rounded-full shadow-2xl shadow-rose-500/20 border border-rose-500/20"
-                    >
-                        <div className="w-10 h-10 bg-rose-500 rounded-full flex items-center justify-center text-white shadow-lg shadow-rose-500/30 animate-pulse">
-                            <FiAlertTriangle size={20} />
-                        </div>
-                        <div>
-                            <p className="text-[10px] font-black text-rose-500 uppercase tracking-widest leading-none mb-1">Peringatan Stok</p>
-                            <p className="text-sm font-bold text-slate-800 dark:text-white leading-none">
-                                Ada <span className="text-rose-600 dark:text-rose-400">{lowStockItems.length} item</span> stok rendah Pak!
-                            </p>
-                        </div>
-                        <button
-                            onClick={() => setShowLowStock(true)}
-                            className="ml-4 px-4 py-2 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-500 hover:text-white text-rose-600 rounded-full text-xs font-black transition-all"
-                        >
-                            DETAIL
-                        </button>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-
-            {/* Top Header & Stats */}
-            <header className="px-10 pt-16 pb-12 shrink-0 relative z-20">
-                <div className="max-w-7xl mx-auto space-y-12">
-                    <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
-                        <div className="flex items-start gap-8">
-                            <button
-                                onClick={() => onNavigate('dashboard')}
-                                className="mt-2 w-14 h-14 bg-white/80 dark:bg-slate-800/80 backdrop-blur-2xl border border-white dark:border-slate-700 text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 rounded-2xl flex items-center justify-center transition-all shadow-xl shadow-slate-200/50 dark:shadow-none hover:scale-105 active:scale-95 group"
-                            >
-                                <FiArrowLeft size={24} className="group-hover:-translate-x-1 transition-transform" />
-                            </button>
-                            <div className="space-y-4">
-                                <motion.div
-                                    initial={{ opacity: 0, scale: 0.8, rotate: -10 }}
-                                    animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                                    className="w-16 h-16 bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 rounded-2xl flex items-center justify-center text-white shadow-2xl shadow-blue-500/30"
+        <div className="p-3 sm:p-5 space-y-4 max-w-[1600px] mx-auto">
+            <PageHeader
+                icon={<FiPackage />}
+                title="Barang Masuk (Restock)"
+                subtitle="Pencatatan pembelian stok gudang & pembaruan HPP"
+                actions={
+                    <>
+                        {lowStockItems.length > 0 && activeTab === 'entry' && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowLowStock(true)}
+                                    className="h-9 px-3 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-lg flex items-center gap-1.5"
                                 >
-                                    <FiPackage size={28} />
-                                </motion.div>
-                                <div>
-                                    <motion.h1
-                                        initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}
-                                        className="text-5xl md:text-6xl font-black tracking-tighter text-slate-800 dark:text-white font-premium leading-none"
-                                    >
-                                        Logistik <span className="text-gradient">Barang Masuk</span>
-                                    </motion.h1>
-                                    <motion.p
-                                        initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 }}
-                                        className="text-slate-500 dark:text-slate-400 mt-4 font-bold max-w-xl leading-relaxed text-lg flex items-center gap-2"
-                                    >
-                                        <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" /> Update stok gudang & HPP inventori
-                                    </motion.p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Modern Tabs Pro Max */}
-                        <div className="flex bg-white/40 dark:bg-slate-900/40 backdrop-blur-3xl p-2 rounded-[2rem] border border-white/60 dark:border-slate-800 shadow-2xl shadow-slate-200/40 dark:shadow-none">
-                            <button
-                                onClick={() => setActiveTab('entry')}
-                                className={`flex items-center gap-3 px-8 py-4 rounded-[1.5rem] text-sm font-black uppercase tracking-widest transition-all ${
-                                    activeTab === 'entry'
-                                        ? 'bg-blue-600 text-white shadow-xl shadow-blue-500/30 scale-[1.02]'
-                                        : 'text-slate-500 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-800'
-                                }`}
-                            >
-                                <FiPlus size={18} /> <span>Entry Baru</span>
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('history')}
-                                className={`flex items-center gap-3 px-8 py-4 rounded-[1.5rem] text-sm font-black uppercase tracking-widest transition-all ${
-                                    activeTab === 'history'
-                                        ? 'bg-blue-600 text-white shadow-xl shadow-blue-500/30 scale-[1.02]'
-                                        : 'text-slate-500 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-800'
-                                }`}
-                            >
-                                <FiClock size={18} /> <span>Riwayat</span>
-                            </button>
-                        </div>
-                    </div>
-
-                    {/* Quick Action & Alerts */}
-                    <div className="flex flex-wrap items-center gap-4 border-t border-slate-200/50 dark:border-slate-800 pt-8">
-                        <button onClick={() => setShowLowStock(true)} className="group px-6 py-4 rounded-2xl bg-white/80 dark:bg-slate-800/80 backdrop-blur-xl border border-rose-100 dark:border-rose-900/30 hover:border-rose-500 transition-all flex items-center gap-4 shadow-xl shadow-rose-500/5">
-                            <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 flex items-center justify-center group-hover:scale-110 group-hover:rotate-12 transition-transform shadow-inner">
-                                <FiAlertTriangle size={20} />
-                            </div>
-                            <div className="text-left">
-                                <p className="text-[10px] font-black text-rose-500 uppercase tracking-widest leading-none mb-1">Stok Kritis</p>
-                                <p className="text-sm font-black text-slate-800 dark:text-white leading-none">{lowStockItems.length} Item Perlu Restock</p>
-                            </div>
-                        </button>
-                        {lowStockItems.length > 0 && (
-                            <button onClick={handleAddLowStock} className="px-6 py-4 rounded-2xl bg-rose-600 text-white font-black hover:bg-rose-700 transition-all shadow-xl shadow-rose-500/20 active:scale-95 flex items-center gap-2 uppercase tracking-widest text-xs">
-                                <FiPlus /> Restock Semua
-                            </button>
+                                    <FiAlertTriangle size={14} />
+                                    <span>{lowStockItems.length} Stok Kritis</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleAddLowStock}
+                                    className="h-9 px-3 bg-white dark:bg-[#111c2e] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg flex items-center gap-1.5 hover:bg-slate-50"
+                                >
+                                    <FiPlus size={14} /> Restock Semua
+                                </button>
+                            </>
                         )}
-                    </div>
-                </div>
-            </header>
+                        <div className="flex bg-white dark:bg-[#111c2e] p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('entry')}
+                                className={`h-8 px-3 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${activeTab === 'entry' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}
+                            >
+                                <FiPlus size={14} /> Entry Baru
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('history')}
+                                className={`h-8 px-3 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${activeTab === 'history' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}
+                            >
+                                <FiClock size={14} /> Riwayat
+                            </button>
+                        </div>
+                    </>
+                }
+            />
 
-            <main className="flex-1 px-10 pb-16 overflow-hidden relative z-10">
-                <AnimatePresence mode="wait">
-                    {activeTab === 'entry' ? (
-                        <motion.div
-                            key="entry"
-                            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}
-                            className="h-full grid grid-cols-1 xl:grid-cols-12 gap-8 overflow-hidden"
-                        >
-                            {/* Left Panel: Form & Search */}
-                            <div className="xl:col-span-4 flex flex-col gap-6 overflow-y-auto custom-scrollbar pr-2">
-                                <div className="premium-card p-8 rounded-[2.5rem]">
-                                    <h2 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-widest border-b border-slate-200/50 dark:border-slate-800 pb-5 mb-6 flex items-center gap-3">
-                                        <div className="p-2 bg-blue-50 dark:bg-blue-500/10 text-blue-600 rounded-lg"><FiFileText size={16} /></div>
-                                        Informasi Kuitansi
-                                    </h2>
+            {activeTab === 'entry' ? (
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                    {/* Left Panel: Form & Picker */}
+                    <div className="xl:col-span-4 space-y-4">
+                        <div className="bg-white dark:bg-[#111c2e] rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 space-y-3">
+                            <h2 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                                <FiFileText className="text-blue-600" size={14} /> Informasi Faktur
+                            </h2>
 
-                                    <div className="space-y-6">
-                                        <div className="space-y-3">
-                                            <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest pl-1">Tanggal Terima *</label>
-                                            <div className="relative group">
-                                                <FiCalendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-500 transition-colors" />
-                                                <input
-                                                    type="date"
-                                                    value={form.date}
-                                                    onChange={e => setForm({ ...form, date: e.target.value })}
-                                                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 rounded-2xl py-3.5 pl-12 pr-4 outline-none font-bold text-slate-700 dark:text-slate-200 transition-all shadow-sm"
-                                                />
-                                            </div>
-                                        </div>
-
-                                        <div className="space-y-3">
-                                            <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest pl-1">Supplier / Vendor</label>
-                                            <div className="relative group">
-                                                <FiUser className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-500 transition-colors pointer-events-none" />
-                                                <select
-                                                    value={form.supplier_id}
-                                                    onChange={e => setForm({ ...form, supplier_id: e.target.value })}
-                                                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 rounded-2xl py-3.5 pl-12 pr-4 outline-none font-bold text-slate-700 dark:text-slate-200 appearance-none cursor-pointer transition-all shadow-sm"
-                                                >
-                                                    <option value="">Vendor Non-spesifik (Umum)</option>
-                                                    {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                                                </select>
-                                            </div>
-                                        </div>
-
-                                        <div className="space-y-4 pt-5 border-t border-slate-200/50 dark:border-slate-800">
-                                            <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest pl-1 mb-1 block">Status Pelunasan</label>
-                                            <div className="grid grid-cols-2 gap-3">
-                                                <button
-                                                    onClick={() => setForm({ ...form, payment_status: 'lunas' })}
-                                                    className={`flex items-center justify-center gap-2 p-3.5 font-bold text-xs uppercase tracking-wider rounded-2xl border-2 transition-all shadow-sm ${form.payment_status === 'lunas' ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'border-slate-100 dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
-                                                >
-                                                    Tunai (Lunas)
-                                                </button>
-                                                <button
-                                                    onClick={() => setForm({ ...form, payment_status: 'hutang' })}
-                                                    className={`flex items-center justify-center gap-2 p-3.5 font-bold text-xs uppercase tracking-wider rounded-2xl border-2 transition-all shadow-sm ${form.payment_status === 'hutang' ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'border-slate-100 dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
-                                                >
-                                                    Kredit (Hutang)
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="premium-card p-8 rounded-[2.5rem] flex-1">
-                                    <div className="relative group mb-6">
-                                        <div className="absolute left-5 top-1/2 -translate-y-1/2 bg-white dark:bg-slate-800 p-2 rounded-xl text-slate-400 group-focus-within:text-blue-500 shadow-sm transition-colors border border-slate-100 dark:border-slate-700 pointer-events-none">
-                                            <FiSearch size={20} />
-                                        </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-3">
+                                <div className="space-y-1">
+                                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tanggal Terima *</label>
+                                    <div className="relative">
+                                        <FiCalendar size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                                         <input
-                                            type="text"
-                                            placeholder="Cari Produk atau Bahan..."
-                                            value={searchQuery}
-                                            onChange={e => {
-                                                setSearchQuery(e.target.value);
-                                                setShowSearch(true);
-                                            }}
-                                            className="w-full pl-16 pr-5 py-5 rounded-[2rem] bg-white/90 dark:bg-slate-900/80 backdrop-blur-xl border border-white/60 dark:border-slate-800/50 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15 font-bold dark:text-white outline-none transition-all shadow-xl shadow-slate-200/50 dark:shadow-black/50"
+                                            type="date"
+                                            value={form.date}
+                                            onChange={e => setForm({ ...form, date: e.target.value })}
+                                            className="w-full h-9 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-blue-500 rounded-lg pl-9 pr-3 outline-none text-xs font-semibold text-slate-700 dark:text-slate-200"
                                         />
                                     </div>
-
-                                    <div className="space-y-2 overflow-y-auto custom-scrollbar max-h-[40vh]">
-                                        {combinedOptions.map(opt => (
-                                            <button
-                                                key={`${opt.type}-${opt.id}`}
-                                                onClick={() => handleAddItem(opt)}
-                                                className="w-full flex items-center justify-between p-4 rounded-2xl bg-white/50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 hover:border-blue-500/50 hover:bg-blue-50/50 dark:hover:bg-blue-900/20 transition-all text-left group"
-                                            >
-                                                <div className="flex items-center gap-4">
-                                                    <div className="w-10 h-10 bg-slate-100 dark:bg-slate-800 rounded-xl flex items-center justify-center text-slate-400 group-hover:text-blue-500 transition-colors">
-                                                        <FiPackage size={18} />
-                                                    </div>
-                                                    <div>
-                                                        <p className="text-sm font-black text-slate-800 dark:text-white leading-none">{opt.name}</p>
-                                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1.5 flex gap-2">
-                                                            <span className={opt.type === 'product' ? 'text-indigo-500' : 'text-emerald-500'}>{opt.type === 'product' ? 'RETAIL' : 'BAHAN'}</span>
-                                                            <span>•</span>
-                                                            <span>STOK: {opt.stock} {opt.unit}</span>
-                                                        </p>
-                                                    </div>
-                                                </div>
-                                                <FiPlus className="text-slate-300 group-hover:text-blue-500 transition-colors" />
-                                            </button>
-                                        ))}
-                                    </div>
                                 </div>
-                            </div>
 
-                            {/* Right Panel: Cart */}
-                            <div className="xl:col-span-8 flex flex-col overflow-hidden">
-                                <div className="premium-card rounded-[2.5rem] flex-1 flex flex-col overflow-hidden">
-                                    <div className="p-8 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-white/50 dark:bg-slate-900/50">
-                                        <h2 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-widest flex items-center gap-3 font-premium">
-                                            <div className="p-2 bg-blue-100 dark:bg-blue-500/20 text-blue-600 rounded-lg"><FiShoppingCart size={16} /></div>
-                                            Keranjang Barang Masuk
-                                        </h2>
-                                        <div className="px-4 py-2 bg-slate-100 dark:bg-slate-800 rounded-xl text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                                            {items.length} SKU DITAMBAHKAN
-                                        </div>
-                                    </div>
-
-                                    <div className="flex-1 overflow-auto custom-scrollbar p-8">
-                                        {items.length === 0 ? (
-                                            <div className="h-full flex flex-col items-center justify-center text-center opacity-40">
-                                                <FiPackage size={80} className="text-slate-300 dark:text-slate-700 mb-6" />
-                                                <h4 className="text-2xl font-black text-slate-800 dark:text-white font-premium">Draft Kosong</h4>
-                                                <p className="text-slate-500 dark:text-slate-400 font-bold max-w-xs mt-2">Pilih barang di panel kiri untuk memasukkan data stok gudang.</p>
-                                            </div>
-                                        ) : (
-                                            <table className="w-full text-left">
-                                                <thead>
-                                                    <tr className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
-                                                        <th className="pb-6">Detail Produk</th>
-                                                        <th className="pb-6 text-center w-32">Kuantitas</th>
-                                                        <th className="pb-6 text-right w-48">Harga Modal Baru</th>
-                                                        <th className="pb-6 text-right w-40">Subtotal</th>
-                                                        <th className="pb-6 w-16"></th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
-                                                    {items.map((item, idx) => (
-                                                        <motion.tr
-                                                            key={`${item.type}-${item.id}`}
-                                                            initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }}
-                                                            className="group hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors"
-                                                        >
-                                                            <td className="py-6 pr-4">
-                                                                <p className="font-black text-slate-800 dark:text-white mb-1 group-hover:text-blue-600 transition-colors">{item.name}</p>
-                                                                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 uppercase">Sisa: {item.stock}</span>
-                                                            </td>
-                                                            <td className="py-6 px-4">
-                                                                <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800 rounded-xl px-3 py-2 border border-slate-100 dark:border-slate-700 focus-within:border-blue-500 transition-all">
-                                                                    <input
-                                                                        type="number"
-                                                                        className="w-12 text-center bg-transparent border-none outline-none font-black text-slate-800 dark:text-white"
-                                                                        value={item.qty}
-                                                                        onChange={e => updateItem(idx, 'qty', e.target.value)}
-                                                                    />
-                                                                    <span className="text-[10px] font-black text-slate-400">{item.unit}</span>
-                                                                </div>
-                                                            </td>
-                                                            <td className="py-6 px-4">
-                                                                <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800 rounded-xl px-4 py-2 border border-slate-100 dark:border-slate-700 focus-within:border-emerald-500 transition-all">
-                                                                    <span className="text-[10px] font-black text-slate-400">Rp</span>
-                                                                    <input
-                                                                        type="number"
-                                                                        className="w-full text-right bg-transparent border-none outline-none font-black text-slate-800 dark:text-white"
-                                                                        value={item.cost}
-                                                                        onChange={e => updateItem(idx, 'cost', e.target.value)}
-                                                                    />
-                                                                </div>
-                                                            </td>
-                                                            <td className="py-6 pl-4 text-right">
-                                                                <p className="text-sm font-black text-slate-800 dark:text-white">{formatRupiah(item.subtotal)}</p>
-                                                            </td>
-                                                            <td className="py-6 text-right">
-                                                                <button onClick={() => removeItem(idx)} className="w-10 h-10 flex items-center justify-center text-slate-300 hover:text-rose-500 transition-colors">
-                                                                    <FiX size={20} />
-                                                                </button>
-                                                            </td>
-                                                        </motion.tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
-                                        )}
-                                    </div>
-
-                                    <div className="p-10 bg-slate-50/80 dark:bg-slate-800/40 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 flex flex-col md:flex-row justify-between items-center gap-8">
-                                        <div className="flex items-center gap-6">
-                                            <div className="p-4 bg-blue-500/10 text-blue-600 rounded-[1.5rem] hidden sm:flex">
-                                                <FiDollarSign size={32} />
-                                            </div>
-                                            <div>
-                                                <p className="text-xs font-black text-slate-400 uppercase tracking-[0.2em] mb-1">Total Belanja Faktur</p>
-                                                <p className="text-4xl font-black text-slate-800 dark:text-white font-premium">
-                                                    {formatRupiah(totalAmount)}
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <button
-                                            onClick={handleSubmit}
-                                            disabled={saving || items.length === 0}
-                                            className="w-full md:w-auto px-12 py-5 bg-blue-600 text-white rounded-[1.5rem] font-black shadow-2xl shadow-blue-500/40 hover:bg-blue-700 hover:-translate-y-1 transition-all active:scale-95 disabled:opacity-50 disabled:translate-y-0 flex items-center justify-center gap-3 uppercase tracking-wider text-sm"
+                                <div className="space-y-1">
+                                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Supplier / Vendor</label>
+                                    <div className="relative">
+                                        <FiUser size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                                        <select
+                                            value={form.supplier_id}
+                                            onChange={e => setForm({ ...form, supplier_id: e.target.value })}
+                                            className="w-full h-9 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-blue-500 rounded-lg pl-9 pr-3 outline-none text-xs font-semibold text-slate-700 dark:text-slate-200"
                                         >
-                                            {saving ? 'MEMPROSES...' : <><FiSave size={22} /> SIMPAN ENTRI</>}
-                                        </button>
+                                            <option value="">Vendor Non-spesifik (Umum)</option>
+                                            {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                                        </select>
                                     </div>
                                 </div>
                             </div>
-                        </motion.div>
-                    ) : (
-                        <motion.div
-                            key="history"
-                            initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
-                            className="h-full premium-card rounded-[2.5rem] flex flex-col overflow-hidden"
-                        >
-                            <div className="p-8 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row justify-between items-center gap-6 bg-white/50 dark:bg-slate-900/50">
-                                <div className="flex items-center gap-4">
-                                    <div className="w-12 h-12 bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-xl flex items-center justify-center text-2xl">
-                                        <FiClock />
-                                    </div>
-                                    <div>
-                                        <h3 className="text-lg font-black text-slate-800 dark:text-white font-premium leading-none">History Barang Masuk</h3>
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Laporan harian logistik gudang</p>
-                                    </div>
-                                </div>
-                                <div className="flex items-center gap-4 w-full sm:w-auto">
-                                    <button onClick={fetchHistory} className="p-4 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-2xl hover:bg-blue-50 hover:text-blue-600 transition-all">
-                                        <FiRefreshCw size={20} className={loadingHistory ? 'animate-spin' : ''} />
+
+                            <div className="space-y-1 pt-1">
+                                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Status Pelunasan</label>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setForm({ ...form, payment_status: 'lunas' })}
+                                        className={`h-9 text-xs font-bold rounded-lg border transition-colors ${form.payment_status === 'lunas' ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}
+                                    >
+                                        Tunai (Lunas)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setForm({ ...form, payment_status: 'hutang' })}
+                                        className={`h-9 text-xs font-bold rounded-lg border transition-colors ${form.payment_status === 'hutang' ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}
+                                    >
+                                        Kredit (Hutang)
                                     </button>
                                 </div>
                             </div>
+                        </div>
 
-                            <div className="flex-1 overflow-auto custom-scrollbar p-8">
-                                {loadingHistory ? (
-                                    <div className="h-full flex flex-col items-center justify-center">
-                                        <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} className="w-16 h-16 border-[6px] border-blue-500/20 border-t-blue-600 rounded-full mb-4 shadow-lg shadow-blue-500/10" />
-                                        <p className="text-xs font-black text-slate-400 uppercase tracking-widest animate-pulse">Menarik Riwayat...</p>
-                                    </div>
-                                ) : purchaseHistory.length === 0 ? (
-                                    <div className="h-full flex flex-col items-center justify-center text-center opacity-40">
-                                        <FiClock size={80} className="text-slate-300 dark:text-slate-700 mb-6" />
-                                        <h4 className="text-2xl font-black text-slate-800 dark:text-white font-premium">Belum Ada Transaksi</h4>
-                                        <p className="text-slate-500 dark:text-slate-400 font-bold max-w-xs mt-2">Data pengadaan stok belum tercatat dalam database riwayat.</p>
-                                    </div>
-                                ) : (
-                                    <div className="space-y-6">
-                                        {purchaseHistory.map((h, idx) => (
-                                            <motion.div
-                                                key={h.id}
-                                                initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: idx * 0.05 }}
-                                                className="bg-white/50 dark:bg-slate-800/20 border border-slate-100 dark:border-slate-800 p-8 rounded-[2.5rem] hover:bg-white dark:hover:bg-slate-800/40 hover:shadow-xl hover:shadow-slate-200/50 dark:hover:shadow-black/50 transition-all group relative overflow-hidden"
-                                            >
-                                                <div className="absolute top-0 left-0 w-2 h-full bg-blue-600 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-                                                    <div className="flex items-start gap-5">
-                                                        <div className="w-16 h-16 bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-[1.25rem] flex items-center justify-center text-3xl font-black font-premium shadow-inner border border-white dark:border-slate-800">
-                                                            {h.supplier_name?.charAt(0) || 'U'}
-                                                        </div>
-                                                        <div>
-                                                            <div className="flex items-center gap-3 mb-1">
-                                                                <h4 className="text-xl font-black text-slate-800 dark:text-white group-hover:text-blue-600 transition-colors uppercase font-premium leading-none">{h.supplier_name || 'Vendor Umum'}</h4>
-                                                                <span className={`text-[9px] font-black px-2.5 py-1 rounded-lg uppercase tracking-widest ${h.payment_status === 'lunas' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10' : 'bg-amber-50 text-amber-600 dark:bg-amber-500/10'}`}>
-                                                                    {h.payment_status}
-                                                                </span>
-                                                            </div>
-                                                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                                                                <FiCalendar className="text-blue-500" /> {new Date(h.date).toLocaleString('id-ID', { dateStyle: 'long' })}
-                                                                <span className="text-slate-300">•</span>
-                                                                {h.invoice_no}
-                                                            </p>
-                                                        </div>
-                                                    </div>
-                                                    <div className="flex flex-col lg:items-end">
-                                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Tagihan</p>
-                                                        <p className="text-3xl font-black text-slate-800 dark:text-white font-premium">{formatRupiah(h.total_amount)}</p>
-                                                    </div>
-                                                </div>
-                                                <div className="mt-8 flex justify-end gap-3 opacity-0 group-hover:opacity-100 transition-all transform translate-y-2 group-hover:translate-y-0">
-                                                    <button onClick={() => handleViewPurchase(h.id)} className="px-5 py-2.5 bg-blue-50 dark:bg-blue-500/10 text-blue-600 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 hover:bg-blue-600 hover:text-white transition-all">
-                                                        <FiEye /> DETAIL FAKTUR
-                                                    </button>
-                                                    <button onClick={() => handleDeletePurchase(h)} className="p-2.5 bg-rose-50 dark:bg-rose-500/10 text-rose-600 rounded-xl hover:bg-rose-600 hover:text-white transition-all">
-                                                        <FiTrash2 />
-                                                    </button>
-                                                </div>
-                                            </motion.div>
-                                        ))}
-                                    </div>
-                                )}
+                        <div className="bg-white dark:bg-[#111c2e] rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 space-y-3">
+                            <div className="relative">
+                                <FiSearch size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                                <input
+                                    type="text"
+                                    placeholder="Cari produk atau bahan..."
+                                    value={searchQuery}
+                                    onChange={e => setSearchQuery(e.target.value)}
+                                    className="w-full h-9 pl-9 pr-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-blue-500 text-xs font-semibold dark:text-white outline-none"
+                                />
                             </div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>
-            </main>
 
-            {/* Low Stock Side Panel */}
-            <AnimatePresence>
-                {showLowStock && (
-                    <div className="fixed inset-0 z-[1000] flex justify-end">
-                        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-slate-900/40 backdrop-blur-md" onClick={() => setShowLowStock(false)} />
-                        <motion.div
-                            initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                            className="relative w-full max-w-lg h-full bg-white dark:bg-slate-900 shadow-2xl flex flex-col"
-                        >
-                            <div className="p-8 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-rose-600 text-white">
-                                <div className="flex items-center gap-4">
-                                    <FiAlertTriangle size={32} />
-                                    <div>
-                                        <h3 className="text-2xl font-black font-premium leading-none uppercase tracking-tight">Limit Stok Kritis</h3>
-                                        <p className="text-rose-100 text-[10px] font-black uppercase tracking-widest mt-1.5">Segera hubungi supplier Pak!</p>
-                                    </div>
-                                </div>
-                                <button onClick={() => setShowLowStock(false)} className="p-3 bg-white/20 hover:bg-white/30 rounded-full transition-colors">
-                                    <FiX size={24} />
-                                </button>
-                            </div>
-                            <div className="flex-1 overflow-y-auto p-8 space-y-4 custom-scrollbar">
-                                {lowStockItems.map(item => (
-                                    <div key={`${item.type}-${item.id}`} className="flex items-center gap-5 p-5 rounded-[1.5rem] bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 group hover:border-rose-500/30 transition-all">
-                                        <div className="w-16 h-16 bg-white dark:bg-slate-800 rounded-2xl flex items-center justify-center text-rose-500 shadow-sm font-black text-xl border border-slate-100 dark:border-slate-700">
-                                            {item.stock}
+                            <div className="space-y-1.5 overflow-y-auto custom-scrollbar max-h-[340px]">
+                                {combinedOptions.map(opt => (
+                                    <button
+                                        key={`${opt.type}-${opt.id}`}
+                                        type="button"
+                                        onClick={() => handleAddItem(opt)}
+                                        className="w-full flex items-center justify-between p-2.5 rounded-lg bg-slate-50/70 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 hover:border-blue-500/60 hover:bg-blue-50/50 dark:hover:bg-blue-500/10 transition-colors text-left group"
+                                    >
+                                        <div className="min-w-0 pr-2">
+                                            <p className="text-xs font-bold text-slate-800 dark:text-white truncate">{opt.name}</p>
+                                            <p className="text-[10px] font-semibold text-slate-400 uppercase mt-0.5 flex gap-1.5">
+                                                <span className={opt.type === 'product' ? 'text-blue-500' : 'text-emerald-500'}>{opt.type === 'product' ? 'RETAIL' : 'BAHAN'}</span>
+                                                <span>•</span>
+                                                <span>Stok: {opt.stock} {opt.unit}</span>
+                                            </p>
                                         </div>
-                                        <div className="flex-1">
-                                            <h4 className="text-sm font-black text-slate-800 dark:text-white leading-tight mb-2 uppercase tracking-tight">{item.name}</h4>
-                                            <div className="flex items-center gap-3">
-                                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Sisa: {item.stock} {item.unit}</span>
-                                                <span className="w-1 h-1 bg-slate-300 rounded-full" />
-                                                <span className="text-[10px] font-black text-rose-500 uppercase tracking-widest">Min: {item.minStock}</span>
+                                        <FiPlus size={15} className="text-slate-400 group-hover:text-blue-600 shrink-0" />
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Right Panel: Cart */}
+                    <div className="xl:col-span-8 bg-white dark:bg-[#111c2e] rounded-xl border border-slate-200/90 dark:border-slate-800 overflow-hidden flex flex-col">
+                        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-900/40">
+                            <h2 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider flex items-center gap-2">
+                                <FiShoppingCart className="text-blue-600" size={14} /> Keranjang Barang Masuk
+                            </h2>
+                            <span className="px-2 py-0.5 bg-slate-200/70 dark:bg-slate-800 rounded text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                {items.length} SKU
+                            </span>
+                        </div>
+
+                        <div className="overflow-x-auto min-h-[300px]">
+                            {items.length === 0 ? (
+                                <div className="py-20 text-center text-slate-400">
+                                    <FiPackage size={36} className="mx-auto mb-2 opacity-30" />
+                                    <p className="text-xs font-semibold uppercase">Draft Kosong</p>
+                                    <p className="text-xs text-slate-400 mt-1">Pilih barang di panel kiri untuk menambahkan stok masuk.</p>
+                                </div>
+                            ) : (
+                                <table className="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                            <th className="py-2.5 px-3">Detail Produk</th>
+                                            <th className="py-2.5 px-3 text-center w-32">Qty</th>
+                                            <th className="py-2.5 px-3 text-right w-44">Harga Modal</th>
+                                            <th className="py-2.5 px-3 text-right w-36">Subtotal</th>
+                                            <th className="py-2.5 px-3 w-10"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                                        {items.map((item, idx) => (
+                                            <tr key={`${item.type}-${item.id}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                                <td className="py-2 px-3">
+                                                    <p className="font-bold text-slate-900 dark:text-white">{item.name}</p>
+                                                    <span className="text-[10px] font-semibold text-slate-400 uppercase">Sisa: {item.stock} {item.unit}</span>
+                                                </td>
+                                                <td className="py-2 px-3">
+                                                    <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900 rounded-lg px-2 py-1 border border-slate-200 dark:border-slate-700">
+                                                        <input
+                                                            type="number"
+                                                            className="w-14 text-center bg-transparent border-none outline-none font-bold text-slate-800 dark:text-white text-xs p-0"
+                                                            value={item.qty}
+                                                            onChange={e => updateItem(idx, 'qty', e.target.value)}
+                                                        />
+                                                        <span className="text-[10px] font-semibold text-slate-400 uppercase">{item.unit}</span>
+                                                    </div>
+                                                </td>
+                                                <td className="py-2 px-3">
+                                                    <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-900 rounded-lg px-2.5 py-1 border border-slate-200 dark:border-slate-700">
+                                                        <span className="text-[10px] font-semibold text-slate-400">Rp</span>
+                                                        <input
+                                                            type="number"
+                                                            className="w-full text-right bg-transparent border-none outline-none font-bold text-slate-800 dark:text-white text-xs p-0"
+                                                            value={item.cost}
+                                                            onChange={e => updateItem(idx, 'cost', e.target.value)}
+                                                        />
+                                                    </div>
+                                                </td>
+                                                <td className="py-2 px-3 text-right font-bold tabular-nums text-slate-900 dark:text-white">
+                                                    {formatRupiah(item.subtotal)}
+                                                </td>
+                                                <td className="py-2 px-3 text-right">
+                                                    <button type="button" onClick={() => removeItem(idx)} className="text-slate-400 hover:text-rose-500 p-1">
+                                                        <FiX size={15} />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            )}
+                        </div>
+
+                        <div className="px-4 py-3 bg-slate-50 dark:bg-slate-900/60 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row justify-between items-center gap-3">
+                            <div>
+                                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Belanja Faktur</p>
+                                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{formatRupiah(totalAmount)}</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleSubmit}
+                                disabled={saving || items.length === 0}
+                                className="w-full sm:w-auto h-10 px-6 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-xs uppercase tracking-wider disabled:opacity-50 flex items-center justify-center gap-2"
+                            >
+                                <FiSave size={15} /> {saving ? 'Memproses...' : 'Simpan Barang Masuk'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                <div className="bg-white dark:bg-[#111c2e] rounded-xl border border-slate-200/90 dark:border-slate-800 overflow-hidden">
+                    <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/60 dark:bg-slate-900/40">
+                        <div>
+                            <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">History Barang Masuk</h3>
+                            <p className="text-[11px] text-slate-500">Laporan harian logistik gudang</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
+                            <button onClick={fetchHistory} className="size-9 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-lg flex items-center justify-center hover:text-blue-600">
+                                <FiRefreshCw size={14} className={loadingHistory ? 'animate-spin' : ''} />
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                        {loadingHistory ? (
+                            <div className="py-16 text-center text-slate-400">
+                                <div className="size-7 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                                <p className="text-xs font-semibold uppercase">Menarik Riwayat...</p>
+                            </div>
+                        ) : purchaseHistory.length === 0 ? (
+                            <div className="py-16 text-center text-slate-400">
+                                <FiClock size={34} className="mx-auto mb-2 opacity-30" />
+                                <p className="text-xs font-semibold uppercase">Belum ada transaksi pembelian</p>
+                            </div>
+                        ) : viewMode === 'card' ? (
+                            <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                                {purchaseHistory.map(h => (
+                                    <div
+                                        key={h.id}
+                                        className="bg-slate-50/70 dark:bg-slate-900/50 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 flex flex-col justify-between gap-2.5 hover:border-blue-400/70 dark:hover:border-blue-500/50 transition-colors"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400 tabular-nums block">{h.invoice_no}</span>
+                                                <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase truncate mt-0.5">{h.supplier_name || 'Vendor Umum'}</h4>
+                                            </div>
+                                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${h.payment_status === 'lunas' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'}`}>
+                                                {h.payment_status}
+                                            </span>
+                                        </div>
+                                        <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
+                                            <div>
+                                                <p className="text-[10px] text-slate-400 tabular-nums">{new Date(h.date).toLocaleDateString('id-ID', { dateStyle: 'medium' })}</p>
+                                                <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{formatRupiah(h.total_amount)}</p>
+                                            </div>
+                                            <div className="inline-flex items-center gap-1">
+                                                <button onClick={() => handleViewPurchase(h.id)} className="h-7 px-2.5 rounded-md flex items-center gap-1 text-[11px] font-semibold text-blue-600 bg-blue-50 dark:bg-blue-500/10 hover:bg-blue-100 dark:hover:bg-blue-500/20" title="Detail Faktur">
+                                                    <FiEye size={13} /> Detail
+                                                </button>
+                                                <button onClick={() => handleDeletePurchase(h)} className="size-7 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10" title="Hapus">
+                                                    <FiTrash2 size={14} />
+                                                </button>
                                             </div>
                                         </div>
-                                        <button onClick={() => { handleAddItem(item); setShowLowStock(false); }} className="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center hover:bg-blue-700 shadow-lg shadow-blue-500/20 transition-all group-active:scale-95">
-                                            <FiPlus size={24} />
-                                        </button>
                                     </div>
                                 ))}
                             </div>
-                        </motion.div>
+                        ) : (
+                            <table className="w-full text-left border-collapse">
+                                <thead>
+                                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                        <th className="py-2.5 px-3">No. Invoice</th>
+                                        <th className="py-2.5 px-3">Supplier</th>
+                                        <th className="py-2.5 px-3">Tanggal</th>
+                                        <th className="py-2.5 px-3">Status</th>
+                                        <th className="py-2.5 px-3 text-right">Total</th>
+                                        <th className="py-2.5 px-3 text-right">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                                    {purchaseHistory.map(h => (
+                                        <tr key={h.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                            <td className="py-2 px-3 font-semibold text-blue-600 dark:text-blue-400 tabular-nums">{h.invoice_no}</td>
+                                            <td className="py-2 px-3 font-bold text-slate-900 dark:text-white uppercase">{h.supplier_name || 'Vendor Umum'}</td>
+                                            <td className="py-2 px-3 text-slate-600 dark:text-slate-300 tabular-nums">{new Date(h.date).toLocaleDateString('id-ID', { dateStyle: 'medium' })}</td>
+                                            <td className="py-2 px-3">
+                                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${h.payment_status === 'lunas' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'}`}>
+                                                    {h.payment_status}
+                                                </span>
+                                            </td>
+                                            <td className="py-2 px-3 text-right font-bold tabular-nums text-slate-900 dark:text-white">{formatRupiah(h.total_amount)}</td>
+                                            <td className="py-2 px-3 text-right whitespace-nowrap">
+                                                <div className="inline-flex items-center gap-1">
+                                                    <button onClick={() => handleViewPurchase(h.id)} className="size-7 rounded-md flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-500/10" title="Detail Faktur">
+                                                        <FiEye size={14} />
+                                                    </button>
+                                                    <button onClick={() => handleDeletePurchase(h)} className="size-7 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10" title="Hapus">
+                                                        <FiTrash2 size={14} />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        )}
                     </div>
-                )}
-            </AnimatePresence>
+                </div>
+            )}
+
+            {/* Low Stock Side Panel */}
+            {showLowStock && (
+                <div className="fixed inset-0 z-[1000] flex justify-end">
+                    <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setShowLowStock(false)} />
+                    <div className="relative w-full max-w-md h-full bg-white dark:bg-[#111c2e] shadow-2xl flex flex-col">
+                        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-rose-600 text-white">
+                            <div className="flex items-center gap-2.5">
+                                <FiAlertTriangle size={18} />
+                                <div>
+                                    <h3 className="text-sm font-bold uppercase">Stok Kritis ({lowStockItems.length})</h3>
+                                    <p className="text-rose-100 text-[11px]">Item di bawah batas stok minimum</p>
+                                </div>
+                            </div>
+                            <button onClick={() => setShowLowStock(false)} className="p-1.5 bg-white/15 hover:bg-white/25 rounded-lg">
+                                <FiX size={16} />
+                            </button>
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-3 space-y-2 custom-scrollbar">
+                            {lowStockItems.map(item => (
+                                <div key={`${item.type}-${item.id}`} className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                    <div className="min-w-0 flex-1">
+                                        <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate uppercase">{item.name}</h4>
+                                        <p className="text-[11px] text-slate-500 mt-0.5">
+                                            Sisa: <strong className="text-rose-600">{item.stock} {item.unit}</strong> • Min: {item.minStock}
+                                        </p>
+                                    </div>
+                                    <button onClick={() => { handleAddItem(item); setShowLowStock(false); }} className="size-8 rounded-lg bg-blue-600 text-white flex items-center justify-center hover:bg-blue-700 shrink-0">
+                                        <FiPlus size={16} />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Detail Modal */}
-            <AnimatePresence>
-                {viewDetail && (
-                    <motion.div
-                        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                        className="fixed inset-0 z-[9999] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
-                        onClick={() => setViewDetail(null)}
-                    >
-                        <motion.div
-                            initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
-                            className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto"
-                            onClick={e => e.stopPropagation()}
-                        >
-                            <div className="p-6 md:p-8 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            {viewDetail && (
+                <div className="fixed inset-0 z-[9999] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setViewDetail(null)}>
+                    <div className="bg-white dark:bg-[#111c2e] border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                            <div>
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">{viewDetail.invoice_no}</h3>
+                                <p className="text-[11px] text-slate-400">ID: {viewDetail.id}</p>
+                            </div>
+                            <button onClick={() => setViewDetail(null)} className="p-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200">
+                                <FiX size={16} />
+                            </button>
+                        </div>
+                        <div className="p-5 space-y-4">
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                                 <div>
-                                    <h3 className="text-lg font-black text-slate-800 dark:text-white">{viewDetail.invoice_no}</h3>
-                                    <p className="text-xs text-slate-400 font-bold mt-0.5">{viewDetail.id}</p>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase">Supplier</p>
+                                    <p className="font-bold text-slate-800 dark:text-slate-200">{viewDetail.supplier_name || 'Umum'}</p>
                                 </div>
-                                <button onClick={() => setViewDetail(null)} className="p-2.5 bg-slate-100 dark:bg-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-all">
-                                    <FiX size={18} />
-                                </button>
-                            </div>
-                            <div className="p-6 md:p-8 space-y-6">
-                                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                                    <div>
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Supplier</p>
-                                        <p className="text-sm font-bold text-slate-700 dark:text-slate-200">{viewDetail.supplier_name || 'Umum'}</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Tanggal</p>
-                                        <p className="text-sm font-bold text-slate-700 dark:text-slate-200">{viewDetail.date ? new Date(viewDetail.date).toLocaleDateString('id-ID') : '-'}</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total</p>
-                                        <p className="text-sm font-black text-blue-600">{formatRupiah(viewDetail.total_amount)}</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Status</p>
-                                        <span className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest ${viewDetail.payment_status === 'lunas' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600' : 'bg-amber-100 dark:bg-amber-900/30 text-amber-600'}`}>
-                                            {viewDetail.payment_status === 'lunas' ? 'Lunas' : 'Hutang'}
-                                        </span>
-                                    </div>
+                                <div>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase">Tanggal</p>
+                                    <p className="font-bold text-slate-800 dark:text-slate-200">{viewDetail.date ? new Date(viewDetail.date).toLocaleDateString('id-ID') : '-'}</p>
                                 </div>
-                                <div className="p-6">
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Detail Item</p>
-                                    <div className="border border-slate-100 dark:border-slate-800 rounded-2xl overflow-hidden">
-                                        <table className="w-full">
-                                            <thead>
-                                                <tr className="bg-slate-50 dark:bg-slate-800/50">
-                                                    <th className="px-4 py-3 text-left text-[10px] font-black text-slate-400 uppercase tracking-widest">Nama</th>
-                                                    <th className="px-4 py-3 text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">Qty</th>
-                                                    <th className="px-4 py-3 text-right text-[10px] font-black text-slate-400 uppercase tracking-widest">Harga</th>
-                                                    <th className="px-4 py-3 text-right text-[10px] font-black text-slate-400 uppercase tracking-widest">Subtotal</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
-                                                {(viewDetail.items || []).map((item, idx) => (
-                                                    <tr key={idx}>
-                                                        <td className="px-4 py-3 text-xs font-bold text-slate-700 dark:text-slate-200">{item.item_name}</td>
-                                                        <td className="px-4 py-3 text-center text-xs font-bold text-slate-600 dark:text-slate-300">{item.qty}</td>
-                                                        <td className="px-4 py-3 text-right text-xs font-medium text-slate-500">{formatRupiah(item.unit_cost)}</td>
-                                                        <td className="px-4 py-3 text-right text-xs font-black text-slate-800 dark:text-white">{formatRupiah(item.subtotal)}</td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
+                                <div>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase">Total</p>
+                                    <p className="font-bold text-blue-600 tabular-nums">{formatRupiah(viewDetail.total_amount)}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase">Status</p>
+                                    <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${viewDetail.payment_status === 'lunas' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                                        {viewDetail.payment_status === 'lunas' ? 'Lunas' : 'Hutang'}
+                                    </span>
                                 </div>
                             </div>
-                        </motion.div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+                            <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+                                <table className="w-full text-xs">
+                                    <thead>
+                                        <tr className="bg-slate-50 dark:bg-slate-900 text-[11px] font-bold text-slate-500 uppercase">
+                                            <th className="py-2 px-3 text-left">Nama</th>
+                                            <th className="py-2 px-3 text-center">Qty</th>
+                                            <th className="py-2 px-3 text-right">Harga</th>
+                                            <th className="py-2 px-3 text-right">Subtotal</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                        {(viewDetail.items || []).map((item, idx) => (
+                                            <tr key={idx}>
+                                                <td className="py-2 px-3 font-semibold text-slate-800 dark:text-slate-200">{item.item_name}</td>
+                                                <td className="py-2 px-3 text-center tabular-nums">{item.qty}</td>
+                                                <td className="py-2 px-3 text-right tabular-nums text-slate-500">{formatRupiah(item.unit_cost)}</td>
+                                                <td className="py-2 px-3 text-right tabular-nums font-bold text-slate-900 dark:text-white">{formatRupiah(item.subtotal)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
-            {/* Toast */}
-            <AnimatePresence>
-                {toastMsg && <Toast {...toastMsg} onClose={() => setToastMsg(null)} />}
-            </AnimatePresence>
+            {toastMsg && <Toast {...toastMsg} onClose={() => setToastMsg(null)} />}
         </div>
     );
 }

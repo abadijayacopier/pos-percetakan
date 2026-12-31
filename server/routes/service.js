@@ -1,7 +1,16 @@
 const express = require('express');
 const router = express.Router();
-const { masterPool, getTenantPool } = require('../config/database');
+const crypto = require('crypto');
+const { getTenantPool, getActivePool, getConfigState, sqlGreatestZero, sqlCurrentDate } = require('../config/database');
 const { verifyToken, requireRole } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+const {
+    createServiceSchema,
+    updateServiceSchema,
+    updateServiceStatusSchema,
+    payServiceSchema,
+    publicServiceSchema
+} = require('../validations/serviceSchema');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -22,54 +31,73 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage: storage, limits: { fileSize: 5 * 1024 * 1024 } });
 
+const handleSingleUpload = (fieldName) => (req, res, next) => {
+    upload.single(fieldName)(req, res, (err) => {
+        if (err) {
+            if (err instanceof multer.MulterError) {
+                if (err.code === 'LIMIT_FILE_SIZE') {
+                    return res.status(413).json({
+                        error: 'Ukuran file terlalu besar',
+                        message: 'Ukuran file melebihi batas maksimal 5MB'
+                    });
+                }
+                return res.status(400).json({ error: 'Upload file gagal', message: err.message });
+            }
+            return next(err);
+        }
+        return next();
+    });
+};
+
 const { logActivity } = require('../utils/logger');
 
-// DEBUG DATABASE SCHEMA FOR SERVICE
-router.get('/debug-db', async (req, res) => {
-    try {
-        const db = req.db;
-        const [columns] = await db.query('SHOW COLUMNS FROM service_orders');
-        const [sparepartsColumns] = await db.query('SHOW COLUMNS FROM service_spareparts');
-        const [rows] = await db.query('SELECT id, service_no, customer_name FROM service_orders LIMIT 10');
-        
-        let migrationError = null;
-        let migrationSuccess = false;
-        try {
-            await db.query('SET FOREIGN_KEY_CHECKS = 0');
-            await db.query('ALTER TABLE `service_orders` MODIFY `id` INT AUTO_INCREMENT');
-            await db.query('ALTER TABLE `service_spareparts` MODIFY `service_order_id` INT');
-            await db.query('SET FOREIGN_KEY_CHECKS = 1');
-            migrationSuccess = true;
-        } catch (err) {
-            migrationError = err.message;
+async function generateServiceNo(conn) {
+    const date = new Date();
+    const dateStr = date.getFullYear() + String(date.getMonth() + 1).padStart(2, '0') + String(date.getDate()).padStart(2, '0');
+    const prefix = `SRV-${dateStr}-`;
+    const [rows] = await conn.query(
+        'SELECT service_no FROM service_orders WHERE service_no LIKE ?',
+        [`${prefix}%`]
+    );
+    let maxNum = 0;
+    for (const row of rows) {
+        const sno = String(row.service_no || '');
+        if (!sno.startsWith(prefix)) continue;
+        const suffix = sno.slice(prefix.length);
+        if (/^\d+$/.test(suffix)) {
+            const parsed = parseInt(suffix, 10);
+            if (Number.isFinite(parsed) && parsed > maxNum) {
+                maxNum = parsed;
+            }
         }
-
-        res.json({
-            columns,
-            sparepartsColumns,
-            existingRows: rows,
-            migrationSuccess,
-            migrationError
-        });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
     }
-});
+    const nextNum = maxNum + 1;
+    return `${prefix}${String(nextNum).padStart(4, '0')}`;
+}
 
-// 7. DELETE Order Service
+// DELETE Order Service
 router.delete('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
     const connection = await req.db.getConnection();
     try {
         await connection.beginTransaction();
 
-        const [orders] = await connection.query('SELECT service_no, customer_name FROM service_orders WHERE id = ?', [req.params.id]);
-        const orderInfo = orders.length > 0 ? `${orders[0].service_no} (${orders[0].customer_name})` : req.params.id;
+        const [orders] = await connection.query('SELECT id, service_no, customer_name FROM service_orders WHERE id = ?', [req.params.id]);
+        if (orders.length === 0) {
+            await connection.rollback();
+            return res.status(404).json({ message: 'Tiket tidak ditemukan.' });
+        }
+        const orderInfo = `${orders[0].service_no} (${orders[0].customer_name})`;
 
-        const [parts] = await connection.query('SELECT productId, qty FROM service_spareparts WHERE service_order_id = ?', [req.params.id]);
+        const [parts] = await connection.query('SELECT product_id, qty FROM service_spareparts WHERE service_order_id = ?', [req.params.id]);
 
         for (const item of parts) {
-            if (item.productId) {
-                await connection.query('UPDATE products SET stock = stock + ? WHERE id = ?', [item.qty, item.productId]);
+            if (item.product_id) {
+                await connection.query('UPDATE products SET stock = stock + ? WHERE id = ?', [item.qty, item.product_id]);
+                await connection.query(
+                    `INSERT INTO stock_movements (product_id, type, qty, reference, notes)
+                     VALUES (?, 'in', ?, ?, ?)`,
+                    [item.product_id, item.qty, `SRV-${req.params.id}`, `Pengembalian sparepart hapus service ${orders[0].service_no}`]
+                );
             }
         }
 
@@ -81,7 +109,6 @@ router.delete('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
             return res.status(404).json({ message: 'Tiket tidak ditemukan.' });
         }
 
-        // Log activity
         await logActivity(req.user.id, 'DELETE_SERVICE', 'Service', `Hapus tiket service: ${orderInfo}`, req.ip, req.user.name);
 
         await connection.commit();
@@ -98,11 +125,14 @@ router.delete('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
 router.get('/', verifyToken, async (req, res) => {
     try {
         const [rows] = await req.db.query(`
-            SELECT id, service_no AS serviceNo, customer_id AS customerId, customer_name AS customerName, phone, 
-                   machine_info AS machineInfo, serial_no AS serialNo, complaint, condition_physic AS conditionPhysic, 
-                   diagnosis, labor_cost AS laborCost, dp_amount AS dpAmount, total_cost AS totalCost, status, technician_id AS technicianId, 
-                   warranty_end AS warrantyEnd, created_at AS createdAt
-            FROM service_orders ORDER BY created_at DESC
+            SELECT so.id, so.service_no AS serviceNo, so.customer_id AS customerId, so.customer_name AS customerName, so.phone,
+                   so.machine_info AS machineInfo, so.serial_no AS serialNo, so.complaint, so.condition_physic AS conditionPhysic,
+                   so.diagnosis, so.labor_cost AS laborCost, so.dp_amount AS dpAmount, so.total_cost AS totalCost, so.status,
+                   so.technician_id AS technicianId, u.name AS technicianName,
+                   so.warranty_end AS warrantyEnd, so.created_at AS createdAt, so.updated_at AS updatedAt
+            FROM service_orders so
+            LEFT JOIN users u ON u.id = so.technician_id
+            ORDER BY so.created_at DESC, so.id DESC
         `);
         res.json(rows);
     } catch (error) {
@@ -114,15 +144,23 @@ router.get('/', verifyToken, async (req, res) => {
 router.get('/:id', verifyToken, async (req, res) => {
     try {
         const [orders] = await req.db.query(`
-            SELECT id, service_no AS serviceNo, customer_id AS customerId, customer_name AS customerName, phone, 
-                   machine_info AS machineInfo, serial_no AS serialNo, complaint, condition_physic AS conditionPhysic, 
-                   diagnosis, labor_cost AS laborCost, dp_amount AS dpAmount, total_cost AS totalCost, status, technician_id AS technicianId, 
-                   warranty_end AS warrantyEnd, created_at AS createdAt
-            FROM service_orders WHERE id = ?
+            SELECT so.id, so.service_no AS serviceNo, so.customer_id AS customerId, so.customer_name AS customerName, so.phone,
+                   so.machine_info AS machineInfo, so.serial_no AS serialNo, so.complaint, so.condition_physic AS conditionPhysic,
+                   so.diagnosis, so.labor_cost AS laborCost, so.dp_amount AS dpAmount, so.total_cost AS totalCost, so.status,
+                   so.technician_id AS technicianId, u.name AS technicianName,
+                   so.warranty_end AS warrantyEnd, so.created_at AS createdAt, so.updated_at AS updatedAt
+            FROM service_orders so
+            LEFT JOIN users u ON u.id = so.technician_id
+            WHERE so.id = ?
         `, [req.params.id]);
         if (orders.length === 0) return res.status(404).json({ message: 'Order tidak ditemukan' });
 
-        const [spareparts] = await req.db.query('SELECT * FROM service_spareparts WHERE service_order_id = ?', [req.params.id]);
+        const [rawSpareparts] = await req.db.query('SELECT * FROM service_spareparts WHERE service_order_id = ?', [req.params.id]);
+        const spareparts = rawSpareparts.map((sp) => ({
+            ...sp,
+            productId: sp.product_id ?? sp.productId ?? null,
+            subtotal: (Number(sp.qty) || 0) * (Number(sp.price) || 0)
+        }));
         res.json({ ...orders[0], spareparts });
     } catch (error) {
         res.status(500).json({ message: 'Gagal muat detail service' });
@@ -130,33 +168,64 @@ router.get('/:id', verifyToken, async (req, res) => {
 });
 
 // 3. POST Order Service Baru
-router.post('/', verifyToken, requireRole(['teknisi', 'admin', 'kasir']), async (req, res) => {
+router.post('/', verifyToken, requireRole(['teknisi', 'admin', 'kasir']), validate(createServiceSchema), async (req, res) => {
     const connection = await req.db.getConnection();
     try {
         await connection.beginTransaction();
         const {
             serviceNo, customerId, customerName, phone, machineInfo, serialNo,
-            complaint, conditionPhysic, status, technicianId, dpAmount, laborCost, spareparts
+            complaint, conditionPhysic, diagnosis, status, technicianId, warrantyEnd,
+            dpAmount, laborCost, spareparts
         } = req.body;
+
+        const finalServiceNo = serviceNo || await generateServiceNo(connection);
+        const [dup] = await connection.query('SELECT id FROM service_orders WHERE service_no = ?', [finalServiceNo]);
+        if (dup.length > 0) {
+            await connection.rollback();
+            return res.status(409).json({ message: `Nomor service ${finalServiceNo} sudah terdaftar.` });
+        }
 
         const [result] = await connection.query(`
             INSERT INTO service_orders
-            (service_no, customer_id, customer_name, phone, machine_info, serial_no, complaint, condition_physic, status, technician_id, dp_amount, labor_cost)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `, [serviceNo, customerId || null, customerName, phone, machineInfo, serialNo || null, complaint, conditionPhysic || null, status || 'diterima', technicianId || null, dpAmount || 0, laborCost || 0]);
+            (service_no, customer_id, customer_name, phone, machine_info, serial_no, complaint, condition_physic, diagnosis, status, technician_id, warranty_end, dp_amount, labor_cost)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+            finalServiceNo,
+            customerId || null,
+            customerName,
+            phone || '',
+            machineInfo,
+            serialNo || null,
+            complaint,
+            conditionPhysic || null,
+            diagnosis || null,
+            status || 'diterima',
+            technicianId || null,
+            warrantyEnd || null,
+            Number(dpAmount) || 0,
+            Number(laborCost) || 0
+        ]);
 
         const newId = result.insertId;
 
         let totalSparepartCost = 0;
         if (spareparts && Array.isArray(spareparts) && spareparts.length > 0) {
             for (const sp of spareparts) {
+                if (sp.productId) {
+                    const [prodRows] = await connection.query('SELECT id FROM products WHERE id = ?', [sp.productId]);
+                    if (prodRows.length === 0) {
+                        await connection.rollback();
+                        return res.status(404).json({ message: `Produk sparepart ${sp.productId} tidak ditemukan.` });
+                    }
+                }
+
                 await connection.query(`
                     INSERT INTO service_spareparts(service_order_id, name, qty, price, product_id)
                     VALUES(?, ?, ?, ?, ?)
                 `, [newId, sp.name, sp.qty, sp.price, sp.productId || null]);
 
                 if (sp.productId) {
-                    await connection.query('UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?', [sp.qty, sp.productId]);
+                    await connection.query(`UPDATE products SET stock = ${sqlGreatestZero('stock - ?')} WHERE id = ?`, [sp.qty, sp.productId]);
                     await connection.query(
                         `INSERT INTO stock_movements (product_id, type, qty, reference, notes)
                          VALUES (?, 'out', ?, ?, ?)`,
@@ -168,82 +237,141 @@ router.post('/', verifyToken, requireRole(['teknisi', 'admin', 'kasir']), async 
         }
 
         const grandTotal = (Number(laborCost) || 0) + totalSparepartCost;
-        await connection.query('UPDATE service_orders SET total_cost = ? WHERE id = ?', [grandTotal, newId]);
+        await connection.query('UPDATE service_orders SET total_cost = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [grandTotal, newId]);
 
         if (customerId) {
             await connection.query('UPDATE customers SET total_trx = total_trx + 1 WHERE id = ?', [customerId]);
         }
 
-        // Log activity
-        await logActivity(req.user.id, 'CREATE_SERVICE', customerName, `Terima service baru: ${serviceNo} (${machineInfo})`, req.ip, req.user.name);
+        await logActivity(req.user.id, 'CREATE_SERVICE', customerName, `Terima service baru: ${finalServiceNo} (${machineInfo})`, req.ip, req.user.name);
 
         await connection.commit();
 
-        // Send WhatsApp Notification
         try {
-            await sendServiceNotification({ serviceNo, customerName, phone, machineInfo }, 'received');
+            await sendServiceNotification({ serviceNo: finalServiceNo, service_no: finalServiceNo, customerName, phone, machineInfo }, 'received');
         } catch (waErr) {
             console.error('Gagal kirim notifikasi WA service:', waErr);
         }
 
-        res.status(201).json({ message: 'Penerimaan service berhasil dicatat!', id: newId });
+        res.status(201).json({ message: 'Penerimaan service berhasil dicatat!', id: newId, serviceNo: finalServiceNo });
     } catch (error) {
         await connection.rollback();
+        const msg = String(error?.message || '');
+        if (error?.code === 'ER_DUP_ENTRY' || msg.includes('UNIQUE constraint failed')) {
+            return res.status(409).json({ message: 'Nomor service sudah terdaftar.' });
+        }
         res.status(500).json({ message: 'Gagal membuat order service', error: error.message });
     } finally {
         connection.release();
     }
 });
 
-// 4. PUT Update Diagnosa
-router.put('/:id', verifyToken, requireRole(['teknisi', 'admin', 'kasir']), async (req, res) => {
+// 4. PUT Update Diagnosa / Partial Status
+router.put('/:id', verifyToken, requireRole(['teknisi', 'admin', 'kasir']), validate(updateServiceSchema), async (req, res) => {
     const connection = await req.db.getConnection();
     try {
         await connection.beginTransaction();
-        const {
-            diagnosis, laborCost, status, spareparts, warrantyEnd, dpAmount, technicianId,
-            customerId, customerName, phone, machineInfo, serialNo, complaint, serviceNo
-        } = req.body;
 
-        const conditionPhysic = req.body.conditionPhysic || req.body.condition;
+        const [existingRows] = await connection.query('SELECT * FROM service_orders WHERE id = ?', [req.params.id]);
+        if (existingRows.length === 0) {
+            await connection.rollback();
+            return res.status(404).json({ message: 'Order service tidak ditemukan.' });
+        }
+        const existing = existingRows[0];
+
+        const body = req.body;
+        const mergedCustomerId = body.customerId !== undefined ? body.customerId : existing.customer_id;
+        const mergedCustomerName = body.customerName !== undefined ? body.customerName : existing.customer_name;
+        const mergedPhone = body.phone !== undefined ? (body.phone ?? '') : existing.phone;
+        const mergedMachineInfo = body.machineInfo !== undefined ? body.machineInfo : existing.machine_info;
+        const mergedSerialNo = body.serialNo !== undefined ? body.serialNo : existing.serial_no;
+        const mergedComplaint = body.complaint !== undefined ? body.complaint : existing.complaint;
+        const mergedCondition = body.conditionPhysic !== undefined ? body.conditionPhysic : existing.condition_physic;
+        const mergedDiagnosis = body.diagnosis !== undefined ? body.diagnosis : existing.diagnosis;
+        const mergedLaborCost = body.laborCost !== undefined ? Number(body.laborCost) : Number(existing.labor_cost || 0);
+        const mergedStatus = body.status !== undefined ? body.status : existing.status;
+        const mergedWarrantyEnd = body.warrantyEnd !== undefined ? body.warrantyEnd : existing.warranty_end;
+        const mergedDpAmount = body.dpAmount !== undefined ? Number(body.dpAmount) : Number(existing.dp_amount || 0);
+        const mergedTechnicianId = body.technicianId !== undefined ? body.technicianId : existing.technician_id;
 
         await connection.query(`
-            UPDATE service_orders 
-            SET customer_id = ?, customer_name = ?, phone = ?, machine_info = ?, serial_no = ?, complaint = ?, condition_physic = ?, diagnosis = ?, labor_cost = ?, status = ?, warranty_end = ?, dp_amount = ?, technician_id = ?
+            UPDATE service_orders
+            SET customer_id = ?, customer_name = ?, phone = ?, machine_info = ?, serial_no = ?, complaint = ?, condition_physic = ?, diagnosis = ?, labor_cost = ?, status = ?, warranty_end = ?, dp_amount = ?, technician_id = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
-        `, [customerId || null, customerName ? customerName : 'Pelanggan Umum', phone ? phone : '', machineInfo ? machineInfo : '-', serialNo ? serialNo : '-', complaint ? complaint : '-', conditionPhysic || null, diagnosis || null, laborCost || 0, status || 'diterima', warrantyEnd || null, dpAmount || 0, technicianId || null, req.params.id]);
+        `, [
+            mergedCustomerId,
+            mergedCustomerName,
+            mergedPhone,
+            mergedMachineInfo,
+            mergedSerialNo,
+            mergedComplaint,
+            mergedCondition,
+            mergedDiagnosis,
+            mergedLaborCost,
+            mergedStatus,
+            mergedWarrantyEnd,
+            mergedDpAmount,
+            mergedTechnicianId,
+            req.params.id
+        ]);
 
         let totalSparepartCost = 0;
-        if (spareparts && Array.isArray(spareparts)) {
-            const [oldSpareparts] = await connection.query('SELECT product_id, qty FROM service_spareparts WHERE service_order_id = ? AND product_id IS NOT NULL', [req.params.id]);
+        if (body.spareparts !== undefined) {
+            const [oldSpareparts] = await connection.query(
+                'SELECT product_id, qty FROM service_spareparts WHERE service_order_id = ? AND product_id IS NOT NULL',
+                [req.params.id]
+            );
 
             for (const old of oldSpareparts) {
                 await connection.query('UPDATE products SET stock = stock + ? WHERE id = ?', [old.qty, old.product_id]);
+                await connection.query(
+                    `INSERT INTO stock_movements (product_id, type, qty, reference, notes)
+                     VALUES (?, 'in', ?, ?, ?)`,
+                    [old.product_id, old.qty, `SRV-${req.params.id}`, `Revisi sparepart service ${existing.service_no}`]
+                );
             }
 
             await connection.query('DELETE FROM service_spareparts WHERE service_order_id = ?', [req.params.id]);
 
-            for (const sp of spareparts) {
+            for (const sp of body.spareparts) {
+                if (sp.productId) {
+                    const [prodRows] = await connection.query('SELECT id FROM products WHERE id = ?', [sp.productId]);
+                    if (prodRows.length === 0) {
+                        await connection.rollback();
+                        return res.status(404).json({ message: `Produk sparepart ${sp.productId} tidak ditemukan.` });
+                    }
+                }
+
                 await connection.query(`
                     INSERT INTO service_spareparts(service_order_id, name, qty, price, product_id)
                     VALUES(?, ?, ?, ?, ?)
                 `, [req.params.id, sp.name, sp.qty, sp.price, sp.productId || null]);
 
                 if (sp.productId) {
-                    await connection.query('UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?', [sp.qty, sp.productId]);
+                    await connection.query(`UPDATE products SET stock = ${sqlGreatestZero('stock - ?')} WHERE id = ?`, [sp.qty, sp.productId]);
+                    await connection.query(
+                        `INSERT INTO stock_movements (product_id, type, qty, reference, notes)
+                         VALUES (?, 'out', ?, ?, ?)`,
+                        [sp.productId, sp.qty, `SRV-${req.params.id}`, `Pemakaian sparepart service ${existing.service_no}`]
+                    );
                 }
-                totalSparepartCost += (sp.qty * sp.price);
+                totalSparepartCost += (Number(sp.qty) || 0) * (Number(sp.price) || 0);
             }
+        } else {
+            const [spSumRows] = await connection.query(
+                'SELECT COALESCE(SUM(qty * price), 0) AS spSum FROM service_spareparts WHERE service_order_id = ?',
+                [req.params.id]
+            );
+            totalSparepartCost = Number(spSumRows[0]?.spSum || 0);
         }
 
-        const grandTotal = (parseInt(laborCost) || 0) + totalSparepartCost;
-        await connection.query('UPDATE service_orders SET total_cost = ? WHERE id = ?', [grandTotal, req.params.id]);
+        const grandTotal = mergedLaborCost + totalSparepartCost;
+        await connection.query('UPDATE service_orders SET total_cost = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [grandTotal, req.params.id]);
 
-        // Log activity
-        await logActivity(req.user.id, 'UPDATE_SERVICE', customerName, `Update diagnosa service: ${serviceNo || req.params.id}`, req.ip, req.user.name);
+        await logActivity(req.user.id, 'UPDATE_SERVICE', mergedCustomerName, `Update diagnosa service: ${existing.service_no || req.params.id}`, req.ip, req.user.name);
 
         await connection.commit();
-        res.json({ message: 'Data pengerjaan berhasil diupdate!' });
+        res.json({ message: 'Data pengerjaan berhasil diupdate!', totalCost: grandTotal });
     } catch (error) {
         await connection.rollback();
         res.status(500).json({ message: 'Gagal mengupdate order service', error: error.message });
@@ -253,19 +381,25 @@ router.put('/:id', verifyToken, requireRole(['teknisi', 'admin', 'kasir']), asyn
 });
 
 // 5. PATCH Update Status
-router.patch('/:id/status', verifyToken, requireRole(['teknisi', 'admin', 'kasir']), async (req, res) => {
+router.patch('/:id/status', verifyToken, requireRole(['teknisi', 'admin', 'kasir']), validate(updateServiceStatusSchema), async (req, res) => {
     try {
         const { status } = req.body;
-        await req.db.query('UPDATE service_orders SET status = ? WHERE id = ?', [status, req.params.id]);
+        const [result] = await req.db.query(
+            'UPDATE service_orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            [status, req.params.id]
+        );
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ message: 'Order service tidak ditemukan.' });
+        }
 
-        // Fetch info for logging
-        const [rows] = await req.db.query('SELECT service_no as serviceNo, customer_name as customerName, phone, machine_info as machineInfo FROM service_orders WHERE id = ?', [req.params.id]);
-        
+        const [rows] = await req.db.query(
+            'SELECT service_no as serviceNo, customer_name as customerName, phone, machine_info as machineInfo FROM service_orders WHERE id = ?',
+            [req.params.id]
+        );
+
         if (rows.length > 0) {
-            // Log activity
             await logActivity(req.user.id, 'UPDATE_SERVICE_STATUS', rows[0].customerName, `Status service ${rows[0].serviceNo} -> ${status}`, req.ip, req.user.name);
 
-            // Send WhatsApp Notification if finished
             if (status === 'selesai' || status === 'Selesai') {
                 try {
                     await sendServiceNotification(rows[0], 'done');
@@ -275,36 +409,51 @@ router.patch('/:id/status', verifyToken, requireRole(['teknisi', 'admin', 'kasir
             }
         }
 
-        res.json({ message: 'Status service diupdate!' });
+        res.json({ message: 'Status service diupdate!', status });
     } catch (error) {
         res.status(500).json({ message: 'Gagal memindah status' });
     }
 });
 
 // 6. POST Pembayaran Service
-router.post('/:id/pay', verifyToken, requireRole(['kasir', 'admin']), async (req, res) => {
+router.post('/:id/pay', verifyToken, requireRole(['kasir', 'admin']), validate(payServiceSchema), async (req, res) => {
     const connection = await req.db.getConnection();
     try {
         await connection.beginTransaction();
         const { serviceNo, totalCost } = req.body;
 
-        await connection.query("UPDATE service_orders SET status = 'diambil' WHERE id = ?", [req.params.id]);
-
-        const cashFlowId = 'cf' + Date.now();
-        const date = new Date().toISOString().split('T')[0];
-        await connection.query(`
-            INSERT INTO cash_flow (id, date, type, category, amount, description, reference_id)
-            VALUES (?, ?, 'in', 'Service Mesin', ?, ?, ?)
-        `, [cashFlowId, date, totalCost, `Biaya Service ${serviceNo}`, req.params.id]);
-
-        const [orderRows] = await connection.query('SELECT customer_id, customer_name FROM service_orders WHERE id = ?', [req.params.id]);
-        if (orderRows.length > 0 && orderRows[0].customer_id) {
-            await connection.query('UPDATE customers SET total_spend = total_spend + ? WHERE id = ?', [totalCost, orderRows[0].customer_id]);
+        const [orderRows] = await connection.query(
+            'SELECT id, service_no, customer_id, customer_name, status FROM service_orders WHERE id = ?',
+            [req.params.id]
+        );
+        if (orderRows.length === 0) {
+            await connection.rollback();
+            return res.status(404).json({ message: 'Tiket service tidak ditemukan.' });
+        }
+        const order = orderRows[0];
+        if (order.status === 'diambil') {
+            await connection.rollback();
+            return res.status(409).json({ message: 'Tiket service sudah dilunasi dan diambil.' });
         }
 
-        // Log activity
-        const custName = orderRows.length > 0 ? orderRows[0].customer_name : 'Pelanggan';
-        await logActivity(req.user.id, 'PAY_SERVICE', custName, `Pelunasan service: ${serviceNo} - Rp ${totalCost.toLocaleString('id-ID')}`, req.ip, req.user.name);
+        const finalServiceNo = serviceNo || order.service_no;
+        await connection.query(
+            "UPDATE service_orders SET status = 'diambil', total_cost = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            [totalCost, req.params.id]
+        );
+
+        const cashFlowId = 'cf-' + crypto.randomUUID();
+        await connection.query(`
+            INSERT INTO cash_flow (id, date, type, category, amount, description, reference_id)
+            VALUES (?, ${sqlCurrentDate()}, 'in', 'Service Mesin', ?, ?, ?)
+        `, [cashFlowId, totalCost, `Biaya Service ${finalServiceNo}`, String(req.params.id)]);
+
+        if (order.customer_id) {
+            await connection.query('UPDATE customers SET total_spend = total_spend + ? WHERE id = ?', [totalCost, order.customer_id]);
+        }
+
+        const custName = order.customer_name || 'Pelanggan';
+        await logActivity(req.user.id, 'PAY_SERVICE', custName, `Pelunasan service: ${finalServiceNo} - Rp ${Number(totalCost).toLocaleString('id-ID')}`, req.ip, req.user.name);
 
         await connection.commit();
         res.json({ message: 'Pembayaran service berhasil diproses!' });
@@ -316,38 +465,35 @@ router.post('/:id/pay', verifyToken, requireRole(['kasir', 'admin']), async (req
     }
 });
 
-// 8. POST Public Service Order (SaaS Aware)
-router.post('/public', upload.single('photo'), async (req, res) => {
+// 8. POST Public Service Order (Standalone & SaaS Aware)
+router.post('/public', handleSingleUpload('photo'), validate(publicServiceSchema), async (req, res) => {
     try {
-        const { shopId, customerName, phone, machineInfo, complaint, conditionPhysic } = req.body;
+        const { shopId, customerName, phone, machineInfo, serialNo, complaint, conditionPhysic } = req.body;
 
-        if (!shopId) return res.status(400).json({ message: 'Shop ID diperlukan.' });
-        const dbName = await TenantManager.getShopDBName(shopId);
-        if (!dbName) return res.status(404).json({ message: 'Toko tidak ditemukan.' });
-        const tenantDb = getTenantPool(dbName);
+        const { mode } = getConfigState();
+        let targetDb;
+        if (mode === 'standalone') {
+            targetDb = req.db || await getActivePool(req);
+        } else {
+            if (!shopId) return res.status(400).json({ message: 'Shop ID diperlukan.' });
+            const shopInfo = await TenantManager.getShopDBName(shopId);
+            if (!shopInfo || !shopInfo.dbName) {
+                return res.status(404).json({ message: 'Toko tidak ditemukan.' });
+            }
+            targetDb = getTenantPool(shopInfo.dbName);
+        }
 
-        const connection = await tenantDb.getConnection();
+        const connection = await targetDb.getConnection();
         try {
             await connection.beginTransaction();
             const photoUrl = req.file ? `/uploads/service/${req.file.filename}` : null;
-
-            const date = new Date();
-            const dateStr = date.getFullYear() + String(date.getMonth() + 1).padStart(2, '0') + String(date.getDate()).padStart(2, '0');
-
-            const [lastOrder] = await connection.query("SELECT service_no FROM service_orders WHERE service_no LIKE ? ORDER BY created_at DESC LIMIT 1", [`SRV-${dateStr}-%`]);
-
-            let nextNum = 1;
-            if (lastOrder.length > 0) {
-                const lastNum = parseInt(lastOrder[0].service_no.split('-')[2]);
-                nextNum = lastNum + 1;
-            }
-            const serviceNo = `SRV-${dateStr}-${String(nextNum).padStart(4, '0')}`;
+            const serviceNo = await generateServiceNo(connection);
 
             const [result] = await connection.query(`
                 INSERT INTO service_orders
-                (service_no, customer_name, phone, machine_info, complaint, condition_physic, status, photo)
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-            `, [serviceNo, customerName, phone, machineInfo, complaint, conditionPhysic || 'Dari Landing Page', 'diterima', photoUrl]);
+                (service_no, customer_name, phone, machine_info, serial_no, complaint, condition_physic, status, photo)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [serviceNo, customerName, phone, machineInfo, serialNo || null, complaint, conditionPhysic || 'Dari Landing Page', 'diterima', photoUrl]);
 
             await connection.commit();
             res.status(201).json({ message: 'Tiket service anda telah diterima!', serviceNo, id: result.insertId });

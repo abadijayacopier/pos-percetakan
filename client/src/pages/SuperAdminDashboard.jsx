@@ -1,259 +1,571 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+    Building2,
+    CheckCircle2,
+    CreditCard,
+    Globe,
+    MoreVertical,
+    Power,
+    RefreshCw,
+    Shield,
+    Sun,
+    Moon,
+    Users,
+    Zap,
+} from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
-import {
-    FiUsers, FiShoppingCart, FiCreditCard, FiActivity,
-    FiSearch, FiFilter, FiMoreVertical, FiPower,
-    FiZap, FiRefreshCw, FiExternalLink, FiPlus,
-    FiSettings, FiShield
-} from 'react-icons/fi';
+import { useTheme } from '../contexts/ThemeContext';
+import PageHeader from '../components/ui/PageHeader';
+import StatStrip from '../components/ui/StatStrip';
+import Card from '../components/ui/Card';
+import DataToolbar from '../components/ui/DataToolbar';
+import ViewModeToggle from '../components/ui/ViewModeToggle';
+import StatusBadge from '../components/ui/StatusBadge';
+import Button from '../components/ui/Button';
+import Modal from '../components/ui/Modal';
+import LoadingState from '../components/ui/LoadingState';
+import EmptyState from '../components/ui/EmptyState';
+import ErrorState from '../components/ui/ErrorState';
+import FluidPill from '../components/ui/FluidPill';
 
-export default function SuperAdminDashboard() {
-    const { user, logout } = useAuth();
+const STATUS_TONE_MAP = {
+    active: 'emerald',
+    expired: 'rose',
+    trial: 'amber',
+    pending: 'blue',
+};
+
+const PLAN_TONE_MAP = {
+    basic: 'slate',
+    pro: 'blue',
+    ultra: 'emerald',
+};
+
+const DURATION_OPTIONS = [
+    { value: 1, label: '1 Bulan' },
+    { value: 3, label: '3 Bulan' },
+    { value: 6, label: '6 Bulan' },
+    { value: 12, label: '12 Bulan' },
+];
+
+const PLAN_OPTIONS = [
+    { value: 'basic', label: 'Basic' },
+    { value: 'pro', label: 'Pro' },
+    { value: 'ultra', label: 'Ultra' },
+];
+
+export default function SuperAdminDashboard({ onNavigate }) {
+    const { logout } = useAuth();
+    const { activeTheme, toggleTheme } = useTheme();
+
     const [shops, setShops] = useState([]);
     const [stats, setStats] = useState({ totalShops: 0, activeShops: 0, pendingPayments: 0 });
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
+    const [viewMode, setViewMode] = useState('card');
 
-    const fetchData = async () => {
+    const [selectedShop, setSelectedShop] = useState(null);
+    const [planInput, setPlanInput] = useState('pro');
+    const [durationInput, setDurationInput] = useState(1);
+    const [actionLoading, setActionLoading] = useState(false);
+    const [feedback, setFeedback] = useState(null);
+
+    const fetchData = useCallback(async () => {
         setLoading(true);
+        setError('');
         try {
             const [shopsRes, statsRes] = await Promise.all([
                 api.get('/super-admin/shops'),
-                api.get('/super-admin/stats')
+                api.get('/super-admin/stats'),
             ]);
-            setShops(shopsRes.data);
-            setStats(statsRes.data);
+            setShops(Array.isArray(shopsRes.data) ? shopsRes.data : []);
+            setStats(statsRes.data || { totalShops: 0, activeShops: 0, pendingPayments: 0 });
         } catch (err) {
-            console.error('Failed to fetch data:', err);
+            console.error('Failed to fetch superadmin data:', err);
+            setError(err.response?.data?.message || 'Gagal memuat daftar tenant dan statistik platform.');
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
 
     useEffect(() => {
         fetchData();
-    }, []);
+    }, [fetchData]);
+
+    const openManageModal = (shop) => {
+        setSelectedShop(shop);
+        setPlanInput(shop.subscription_plan || 'pro');
+        setDurationInput(1);
+    };
 
     const handleAction = async (shopId, action, data = {}) => {
+        setActionLoading(true);
+        setFeedback(null);
         try {
             await api.post(`/super-admin/shops/${shopId}/${action}`, data);
-            fetchData();
-            alert(`Berhasil: ${action}`);
+            await fetchData();
+            setFeedback({
+                tone: 'emerald',
+                message:
+                    action === 'activate'
+                        ? `Tenant #${shopId} berhasil diaktifkan (${data.plan || 'pro'}, ${data.durationMonths || 1} bulan).`
+                        : `Tenant #${shopId} berhasil disuspend.`,
+            });
+            setSelectedShop(null);
         } catch (err) {
-            alert('Aksi gagal: ' + (err.response?.data?.message || 'Error'));
+            setFeedback({
+                tone: 'rose',
+                message: err.response?.data?.message || `Gagal menjalankan aksi ${action}.`,
+            });
+        } finally {
+            setActionLoading(false);
         }
     };
 
-    const StatusBadge = ({ status }) => {
-        const styles = {
-            active: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
-            expired: 'bg-red-500/10 text-red-500 border-red-500/20',
-            trial: 'bg-amber-500/10 text-amber-500 border-amber-500/20',
-            pending: 'bg-blue-500/10 text-blue-500 border-blue-500/20'
-        };
-        return (
-            <span className={`px-4 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${styles[status] || styles.pending}`}>
-                {status}
-            </span>
+    const handleLogout = () => {
+        logout();
+        onNavigate?.('login');
+    };
+
+    const filteredShops = useMemo(() => {
+        const q = searchTerm.trim().toLowerCase();
+        if (!q) return shops;
+        return shops.filter(
+            (s) =>
+                String(s.shop_name || '').toLowerCase().includes(q) ||
+                String(s.owner_email || '').toLowerCase().includes(q) ||
+                String(s.subdomain || '').toLowerCase().includes(q)
         );
-    };
+    }, [shops, searchTerm]);
 
-    const PlanBadge = ({ plan }) => {
-        const styles = {
-            basic: 'text-slate-400',
-            pro: 'text-blue-500 font-bold',
-            ultra: 'text-emerald-500 font-black italic'
-        };
-        return <span className={`uppercase text-xs tracking-tighter ${styles[plan] || ''}`}>{plan}</span>;
-    };
+    const statItems = [
+        {
+            key: 'total',
+            label: 'Total Tenant Terdaftar',
+            value: stats.totalShops ?? 0,
+            icon: <Users size={18} />,
+            tone: 'blue',
+        },
+        {
+            key: 'active',
+            label: 'Langganan Aktif',
+            value: stats.activeShops ?? 0,
+            icon: <Zap size={18} />,
+            tone: 'emerald',
+        },
+        {
+            key: 'pending',
+            label: 'Pembayaran Tertunda',
+            value: stats.pendingPayments ?? 0,
+            icon: <CreditCard size={18} />,
+            tone: 'sky',
+        },
+    ];
 
-    const filteredShops = shops.filter(s =>
-        s.shop_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.owner_email.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    const formatExpiry = (dateValue) => {
+        if (!dateValue) return 'Tanpa Batas';
+        try {
+            return new Date(dateValue).toLocaleDateString('id-ID', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+            });
+        } catch {
+            return '-';
+        }
+    };
 
     return (
-        <div className="min-h-screen bg-[#0b0e14] text-slate-100 font-display p-6 md:p-10 space-y-10">
+        <div className="min-h-[100dvh] w-full p-4 sm:p-6">
+            <div className="max-w-[1600px] mx-auto space-y-5">
+                <PageHeader
+                    icon={<Shield size={20} />}
+                    title="Platform Control"
+                    subtitle="Super Admin Hub • Manajemen Tenant & Lisensi SaaS"
+                    badge="Master Portal"
+                    actions={
+                        <>
+                            <FluidPill
+                                size="sm"
+                                tone={activeTheme === 'dark' ? 'blue' : 'amber'}
+                                icon={activeTheme === 'dark' ? <Moon size={13} /> : <Sun size={13} />}
+                                label={activeTheme === 'dark' ? 'Gelap' : 'Terang'}
+                                onClick={toggleTheme}
+                                ariaLabel="Ganti Tema"
+                            />
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<Globe size={14} />}
+                                onClick={() => onNavigate?.('landing')}
+                            >
+                                Beranda
+                            </Button>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
+                                onClick={fetchData}
+                                disabled={loading}
+                            >
+                                Muat Ulang
+                            </Button>
+                            <Button
+                                variant="danger"
+                                size="sm"
+                                icon={<Power size={14} />}
+                                onClick={handleLogout}
+                            >
+                                Keluar
+                            </Button>
+                        </>
+                    }
+                />
 
-            {/* Header Section */}
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-                <div className="space-y-2">
-                    <div className="flex items-center gap-3">
-                        <div className="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center shadow-lg transform rotate-3">
-                            <FiShield size={24} className="text-white" />
-                        </div>
-                        <div>
-                            <h1 className="text-4xl font-black italic uppercase tracking-tighter text-white">Platform Control</h1>
-                            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.4em] leading-none">Super Admin Hub v4.0.0</p>
-                        </div>
-                    </div>
-                </div>
-                <div className="flex gap-4">
-                    <div className="relative group">
-                        <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" />
-                        <input
-                            type="text"
-                            placeholder="Cari Toko / Email..."
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            className="bg-white/5 border border-white/10 rounded-2xl py-3 pl-12 pr-6 outline-none focus:ring-2 focus:ring-blue-500/50 transition-all font-bold text-xs"
-                        />
-                    </div>
-                    <button
-                        onClick={logout}
-                        className="bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white px-5 rounded-2xl transition-all border border-red-500/20"
+                {feedback && (
+                    <div
+                        role="status"
+                        className={`p-3.5 rounded-[var(--coui-radius-md)] border backdrop-blur-xl flex items-center justify-between gap-3 text-xs font-semibold ${
+                            feedback.tone === 'emerald'
+                                ? 'bg-emerald-50/90 dark:bg-emerald-950/55 border-emerald-300/80 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-200'
+                                : 'bg-rose-50/90 dark:bg-rose-950/55 border-rose-300/80 dark:border-rose-500/35 text-rose-800 dark:text-rose-200'
+                        }`}
                     >
-                        <FiPower />
-                    </button>
-                </div>
-            </div>
-
-            {/* Stats Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                <div className="bg-white/5 border border-white/10 p-8 rounded-[2.5rem] relative overflow-hidden group hover:border-blue-500/30 transition-all">
-                    <div className="flex justify-between items-start relative z-10">
-                        <div className="space-y-4">
-                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Total Shops Registered</p>
-                            <h2 className="text-6xl font-black text-white leading-none italic">{stats.totalShops}</h2>
+                        <div className="flex items-center gap-2">
+                            <CheckCircle2 size={16} className="shrink-0" />
+                            <span>{feedback.message}</span>
                         </div>
-                        <div className="p-4 bg-blue-500/10 rounded-2xl">
-                            <FiUsers className="text-blue-500" size={24} />
-                        </div>
-                    </div>
-                    <div className="absolute -bottom-10 -right-10 opacity-[0.03] text-blue-500 pointer-events-none group-hover:scale-110 transition-transform">
-                        <FiUsers size={200} />
-                    </div>
-                </div>
-                <div className="bg-white/5 border border-white/10 p-8 rounded-[2.5rem] relative overflow-hidden group hover:border-emerald-500/30 transition-all">
-                    <div className="flex justify-between items-start relative z-10">
-                        <div className="space-y-4">
-                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Active Subscriptions</p>
-                            <h2 className="text-6xl font-black text-emerald-500 leading-none italic">{stats.activeShops}</h2>
-                        </div>
-                        <div className="p-4 bg-emerald-500/10 rounded-2xl">
-                            <FiZap className="text-emerald-500" size={24} />
-                        </div>
-                    </div>
-                    <div className="absolute -bottom-10 -right-10 opacity-[0.03] text-emerald-500 pointer-events-none group-hover:scale-110 transition-transform">
-                        <FiZap size={200} />
-                    </div>
-                </div>
-                <div className="bg-white/5 border border-white/10 p-8 rounded-[2.5rem] relative overflow-hidden group hover:border-blue-500/30 transition-all">
-                    <div className="flex justify-between items-start relative z-10">
-                        <div className="space-y-4">
-                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Pending Transactions</p>
-                            <h2 className="text-6xl font-black text-blue-400 leading-none italic">{stats.pendingPayments}</h2>
-                        </div>
-                        <div className="p-4 bg-blue-500/10 rounded-2xl">
-                            <FiCreditCard className="text-blue-500" size={24} />
-                        </div>
-                    </div>
-                    <div className="absolute -bottom-10 -right-10 opacity-[0.03] text-blue-500 pointer-events-none group-hover:scale-110 transition-transform">
-                        <FiCreditCard size={200} />
-                    </div>
-                </div>
-            </div>
-
-            {/* Main Content: Shops Table */}
-            <div className="bg-white/5 border border-white/10 rounded-[3rem] overflow-hidden shadow-2xl relative">
-                <div className="p-8 border-b border-white/5 flex justify-between items-center">
-                    <h3 className="text-xl font-black italic uppercase text-white flex items-center gap-3">
-                        <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></div>
-                        Managed Tenants
-                    </h3>
-                    <div className="flex gap-2">
-                        <button onClick={fetchData} className="p-3 bg-white/5 rounded-xl hover:bg-white/10 transition-all">
-                            <FiRefreshCw className={loading ? 'animate-spin' : ''} />
+                        <button
+                            type="button"
+                            onClick={() => setFeedback(null)}
+                            className="text-xs font-bold underline cursor-pointer shrink-0"
+                        >
+                            Tutup
                         </button>
                     </div>
-                </div>
+                )}
 
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left">
-                        <thead>
-                            <tr className="bg-white/[0.02] text-[10px] font-black uppercase tracking-[0.2em] text-slate-500 border-b border-white/10">
-                                <th className="px-10 py-6">ID / Shop Name</th>
-                                <th className="px-10 py-6">Owner / Contacts</th>
-                                <th className="px-10 py-6">Plan Info</th>
-                                <th className="px-10 py-6">Status</th>
-                                <th className="px-10 py-6">Expiry Countdown</th>
-                                <th className="px-10 py-6 text-right">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-white/5">
-                            {filteredShops.map(shop => (
-                                <tr key={shop.id} className="hover:bg-white/[0.02] transition-colors group">
-                                    <td className="px-10 py-6">
-                                        <div className="flex items-center gap-4">
-                                            <div className="w-10 h-10 bg-white/5 border border-white/10 rounded-xl flex items-center justify-center font-black text-blue-500 italic">
-                                                {shop.id}
+                <StatStrip items={statItems} columns={3} />
+
+                {error && <ErrorState message={error} onRetry={fetchData} />}
+
+                <Card
+                    title="Daftar Tenant Terkelola"
+                    subtitle={`${filteredShops.length} dari ${shops.length} toko`}
+                    noPadding
+                    headerRight={<ViewModeToggle viewMode={viewMode} onChange={setViewMode} />}
+                >
+                    <DataToolbar
+                        search={searchTerm}
+                        onSearchChange={setSearchTerm}
+                        searchPlaceholder="Cari nama toko, subdomain, atau email..."
+                    />
+
+                    {loading ? (
+                        <div className="p-4">
+                            <LoadingState variant="skeleton" rows={4} message="Memuat daftar tenant..." />
+                        </div>
+                    ) : filteredShops.length === 0 ? (
+                        <EmptyState
+                            icon={<Building2 size={22} />}
+                            title="Tenant Tidak Ditemukan"
+                            description={
+                                searchTerm
+                                    ? 'Tidak ada tenant yang cocok dengan kata kunci pencarian Anda.'
+                                    : 'Belum ada tenant toko yang terdaftar di platform ini.'
+                            }
+                            actionLabel={searchTerm ? 'Reset Pencarian' : undefined}
+                            onAction={searchTerm ? () => setSearchTerm('') : undefined}
+                        />
+                    ) : viewMode === 'card' ? (
+                        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                            {filteredShops.map((shop) => (
+                                <Card
+                                    key={shop.id}
+                                    interactive
+                                    noPadding
+                                    className="bg-[var(--coui-surface-elevated)]"
+                                >
+                                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                                        <div className="space-y-2.5">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                    <div className="size-9 rounded-[var(--coui-radius-xs)] bg-blue-500/12 border border-blue-500/25 flex items-center justify-center font-bold text-xs text-[#0b63c7] dark:text-sky-300 tabular-nums shrink-0">
+                                                        #{shop.id}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                                            {shop.shop_name}
+                                                        </p>
+                                                        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                                                            @{shop.subdomain || 'default'}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <StatusBadge
+                                                    tone={PLAN_TONE_MAP[shop.subscription_plan] || 'slate'}
+                                                    size="xs"
+                                                >
+                                                    {shop.subscription_plan || 'basic'}
+                                                </StatusBadge>
                                             </div>
-                                            <div>
-                                                <p className="font-black text-white uppercase tracking-tight">{shop.shop_name}</p>
-                                                <p className="text-[10px] text-slate-500 font-bold uppercase">{shop.subdomain}.domain.com</p>
+
+                                            <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                                                {shop.owner_email || 'Email tidak tersedia'}
+                                            </p>
+
+                                            <div className="pt-2 border-t border-[var(--coui-border-subtle)] flex items-center justify-between gap-2">
+                                                <StatusBadge
+                                                    tone={STATUS_TONE_MAP[shop.subscription_status] || 'blue'}
+                                                    size="xs"
+                                                    dot
+                                                >
+                                                    {shop.subscription_status || 'pending'}
+                                                </StatusBadge>
+                                                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                                                    {formatExpiry(shop.expiry_date)}
+                                                </span>
                                             </div>
                                         </div>
-                                    </td>
-                                    <td className="px-10 py-6">
-                                        <p className="text-xs font-bold text-slate-300">{shop.owner_email}</p>
-                                        <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-wider">Verified Account</p>
-                                    </td>
-                                    <td className="px-10 py-6">
-                                        <PlanBadge plan={shop.subscription_plan} />
-                                    </td>
-                                    <td className="px-10 py-6">
-                                        <StatusBadge status={shop.subscription_status} />
-                                    </td>
-                                    <td className="px-10 py-6">
-                                        {shop.expiry_date ? (
-                                            <div>
-                                                <p className="text-xs font-black text-white">
-                                                    {new Date(shop.expiry_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
-                                                </p>
-                                                <p className="text-[10px] text-slate-500 font-bold uppercase">Manual Extension Avail.</p>
-                                            </div>
-                                        ) : (
-                                            <span className="text-slate-600 text-[10px] font-black uppercase">No Expiry Set</span>
-                                        )}
-                                    </td>
-                                    <td className="px-10 py-6 text-right">
-                                        <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                            <button
+
+                                        <div className="pt-2.5 border-t border-[var(--coui-border-subtle)] flex items-center justify-end gap-1.5">
+                                            <Button
+                                                variant="soft"
+                                                size="sm"
+                                                icon={<Zap size={13} />}
                                                 onClick={() => handleAction(shop.id, 'activate', { plan: 'pro', durationMonths: 1 })}
-                                                className="p-3 bg-emerald-500/10 text-emerald-500 rounded-xl hover:bg-emerald-500 hover:text-white transition-all shadow-lg shadow-emerald-500/10"
-                                                title="Aktivasi 1 Bulan"
+                                                disabled={actionLoading}
+                                                title="Aktivasi Cepat Pro 1 Bulan"
                                             >
-                                                <FiZap />
-                                            </button>
-                                            <button
+                                                Aktivasi
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                icon={<Power size={13} className="text-rose-600 dark:text-rose-400" />}
                                                 onClick={() => handleAction(shop.id, 'suspend')}
-                                                className="p-3 bg-red-500/10 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all shadow-lg shadow-red-500/10"
+                                                disabled={actionLoading}
                                                 title="Suspend Toko"
-                                            >
-                                                <FiPower />
-                                            </button>
-                                            <button className="p-3 bg-white/5 text-slate-400 rounded-xl hover:bg-white/20 transition-all">
-                                                <FiMoreVertical />
-                                            </button>
+                                                aria-label={`Suspend ${shop.shop_name}`}
+                                            />
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                icon={<MoreVertical size={13} />}
+                                                onClick={() => openManageModal(shop)}
+                                                title="Kelola Detail Tenant"
+                                                aria-label={`Kelola ${shop.shop_name}`}
+                                            />
                                         </div>
-                                    </td>
-                                </tr>
+                                    </div>
+                                </Card>
                             ))}
-                        </tbody>
-                    </table>
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse">
+                                <thead>
+                                    <tr className="bg-[var(--coui-surface-muted)] text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 border-b border-[var(--coui-border-subtle)]">
+                                        <th className="py-3 px-4">Tenant</th>
+                                        <th className="py-3 px-4">Pemilik</th>
+                                        <th className="py-3 px-4">Paket</th>
+                                        <th className="py-3 px-4">Status</th>
+                                        <th className="py-3 px-4">Masa Berlaku</th>
+                                        <th className="py-3 px-4 text-right">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[var(--coui-border-subtle)]">
+                                    {filteredShops.map((shop) => (
+                                        <tr key={shop.id} className="hover:bg-[var(--coui-surface-muted)] transition-colors">
+                                            <td className="py-3 px-4">
+                                                <div className="flex items-center gap-2.5">
+                                                    <div className="size-8 rounded-[var(--coui-radius-xs)] bg-blue-500/12 border border-blue-500/25 flex items-center justify-center font-bold text-xs text-[#0b63c7] dark:text-sky-300 tabular-nums">
+                                                        #{shop.id}
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-xs font-bold text-slate-900 dark:text-white">{shop.shop_name}</p>
+                                                        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                                            @{shop.subdomain || 'default'}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300">
+                                                {shop.owner_email || '-'}
+                                            </td>
+                                            <td className="py-3 px-4">
+                                                <StatusBadge tone={PLAN_TONE_MAP[shop.subscription_plan] || 'slate'} size="xs">
+                                                    {shop.subscription_plan || 'basic'}
+                                                </StatusBadge>
+                                            </td>
+                                            <td className="py-3 px-4">
+                                                <StatusBadge
+                                                    tone={STATUS_TONE_MAP[shop.subscription_status] || 'blue'}
+                                                    size="xs"
+                                                    dot
+                                                >
+                                                    {shop.subscription_status || 'pending'}
+                                                </StatusBadge>
+                                            </td>
+                                            <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 tabular-nums">
+                                                {formatExpiry(shop.expiry_date)}
+                                            </td>
+                                            <td className="py-3 px-4 text-right">
+                                                <div className="inline-flex items-center justify-end gap-1.5">
+                                                    <Button
+                                                        variant="soft"
+                                                        size="sm"
+                                                        icon={<Zap size={13} />}
+                                                        onClick={() =>
+                                                            handleAction(shop.id, 'activate', { plan: 'pro', durationMonths: 1 })
+                                                        }
+                                                        disabled={actionLoading}
+                                                        title="Aktivasi 1 Bulan"
+                                                    />
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        icon={<Power size={13} className="text-rose-600 dark:text-rose-400" />}
+                                                        onClick={() => handleAction(shop.id, 'suspend')}
+                                                        disabled={actionLoading}
+                                                        title="Suspend Toko"
+                                                    />
+                                                    <Button
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        icon={<MoreVertical size={13} />}
+                                                        onClick={() => openManageModal(shop)}
+                                                        title="Kelola Tenant"
+                                                    />
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </Card>
+
+                <div className="flex flex-wrap justify-between items-center text-[11px] font-medium text-slate-500 dark:text-slate-400 pt-2">
+                    <p>Abadi Jaya Platform Master • 2026</p>
+                    <p>Status Sistem: Optimal • pos_system_master</p>
                 </div>
             </div>
 
-            {/* Footer */}
-            <div className="flex justify-between items-center text-[10px] font-black text-slate-700 uppercase tracking-[0.5em] pt-10 border-t border-white/5">
-                <p>Abadi Jaya Platform Master • 2026</p>
-                <div className="flex gap-6">
-                    <p>System Status: Optimal</p>
-                    <p>Database: pos_system_master</p>
-                </div>
-            </div>
+            {/* Tenant Management Modal */}
+            <Modal
+                isOpen={Boolean(selectedShop)}
+                onClose={() => setSelectedShop(null)}
+                title={selectedShop?.shop_name || 'Kelola Tenant'}
+                subtitle={selectedShop ? `ID #${selectedShop.id} • @${selectedShop.subdomain || 'default'}` : ''}
+                badge={selectedShop?.subscription_status}
+                icon={<Building2 size={16} />}
+                size="md"
+                footer={
+                    selectedShop && (
+                        <>
+                            <Button
+                                variant="danger"
+                                size="sm"
+                                icon={<Power size={13} />}
+                                loading={actionLoading}
+                                onClick={() => handleAction(selectedShop.id, 'suspend')}
+                            >
+                                Suspend Toko
+                            </Button>
+                            <Button
+                                variant="primary"
+                                size="sm"
+                                icon={<Zap size={13} />}
+                                loading={actionLoading}
+                                onClick={() =>
+                                    handleAction(selectedShop.id, 'activate', {
+                                        plan: planInput,
+                                        durationMonths: Number(durationInput),
+                                    })
+                                }
+                            >
+                                Aktifkan / Perpanjang
+                            </Button>
+                        </>
+                    )
+                }
+            >
+                {selectedShop && (
+                    <div className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-[var(--coui-radius-sm)] bg-[var(--coui-surface-muted)] border border-[var(--coui-border-subtle)] text-xs">
+                            <div>
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    Email Pemilik
+                                </p>
+                                <p className="font-semibold text-slate-900 dark:text-white mt-0.5 break-all">
+                                    {selectedShop.owner_email || '-'}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    Database Tenant
+                                </p>
+                                <p className="font-mono font-semibold text-slate-900 dark:text-white mt-0.5 break-all">
+                                    {selectedShop.db_name || '-'}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    Masa Berlaku Saat Ini
+                                </p>
+                                <p className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                                    {formatExpiry(selectedShop.expiry_date)}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    Batas Perangkat / HWID
+                                </p>
+                                <p className="font-mono font-semibold text-slate-900 dark:text-white mt-0.5 truncate">
+                                    {selectedShop.max_devices || 1} perangkat
+                                    {selectedShop.hwid_lock ? ` • ${selectedShop.hwid_lock}` : ''}
+                                </p>
+                            </div>
+                        </div>
 
+                        <div className="space-y-3">
+                            <div>
+                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+                                    Pilih Paket Langganan
+                                </p>
+                                <FluidPill
+                                    size="sm"
+                                    fullWidth
+                                    layoutId="tenant-plan-pill"
+                                    value={planInput}
+                                    onChange={setPlanInput}
+                                    options={PLAN_OPTIONS}
+                                    ariaLabel="Pilih Paket Langganan"
+                                />
+                            </div>
+
+                            <div>
+                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+                                    Durasi Perpanjangan
+                                </p>
+                                <FluidPill
+                                    size="sm"
+                                    fullWidth
+                                    layoutId="tenant-duration-pill"
+                                    value={durationInput}
+                                    onChange={setDurationInput}
+                                    options={DURATION_OPTIONS}
+                                    ariaLabel="Pilih Durasi Perpanjangan"
+                                />
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </Modal>
         </div>
     );
 }

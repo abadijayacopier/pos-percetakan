@@ -1,14 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { FiMessageSquare, FiSave, FiSettings, FiRefreshCcw, FiKey, FiLink, FiCheckCircle, FiAlertCircle, FiShield, FiUpload, FiSend, FiSmartphone, FiLogOut, FiZap, FiInfo, FiEye, FiEyeOff, FiGlobe } from 'react-icons/fi';
-
+import { useState, useEffect } from 'react';
+import { FiMessageSquare, FiSave, FiSettings, FiRefreshCcw, FiKey, FiLink, FiCheckCircle, FiSend, FiSmartphone, FiLogOut, FiZap, FiInfo, FiEye, FiEyeOff, FiGlobe } from 'react-icons/fi';
 import api from '../../services/api';
 import Swal from 'sweetalert2';
 
 export default function WhatsAppSettings({
     waGatewayUrl, setWaGatewayUrl,
     waApiKey, setWaApiKey,
-    waSessionName, setWaSessionName,
-    waSenderNumber, setWaSenderNumber,
+    waSenderNumber,
     waTemplateInv, setWaTemplateInv,
     waTemplateProcess, setWaTemplateProcess,
     waTemplateDone, setWaTemplateDone,
@@ -21,11 +19,22 @@ export default function WhatsAppSettings({
     const [showApiKey, setShowApiKey] = useState(false);
     const [testForm, setTestForm] = useState({ to: '', message: 'Tes pesan dari sistem POS Abadi Jaya.' });
 
+    const showToast = (msg, icon) => {
+        const Toast = Swal.mixin({
+            toast: true,
+            position: 'top-end',
+            showConfirmButton: false,
+            timer: 3000,
+            timerProgressBar: true
+        });
+        Toast.fire({ icon, title: msg });
+    };
+
     const fetchStatus = async () => {
         try {
             const res = await api.get('/wa-gateway/status');
             setStatus(res.data);
-        } catch (error) {
+        } catch {
             console.error('Failed to fetch WA status');
         }
     };
@@ -42,7 +51,7 @@ export default function WhatsAppSettings({
             await api.post('/wa-gateway/init');
             showToast('Inisialisasi dimulai...', 'info');
             fetchStatus();
-        } catch (error) {
+        } catch {
             showToast('Gagal memulai inisialisasi', 'error');
         } finally {
             setLoadingStatus(false);
@@ -64,7 +73,7 @@ export default function WhatsAppSettings({
             await api.post('/wa-gateway/logout');
             fetchStatus();
             showToast('Berhasil logout', 'success');
-        } catch (error) {
+        } catch {
             showToast('Gagal logout', 'error');
         }
     };
@@ -95,66 +104,53 @@ export default function WhatsAppSettings({
         }
     };
 
-    const showToast = (msg, icon) => {
-        const Toast = Swal.mixin({
-            toast: true,
-            position: 'top-end',
-            showConfirmButton: false,
-            timer: 3000,
-            timerProgressBar: true
-        });
-        Toast.fire({ icon, title: msg });
-    };
-
     return (
-        <div className="space-y-8 pb-12">
-            {/* Header Section */}
-            <div className="bg-emerald-600 rounded-[2.5rem] p-8 text-white relative overflow-hidden shadow-2xl shadow-emerald-500/20">
-                <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -mr-32 -mt-32" />
-                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                    <div className="flex items-center gap-5">
-                        <div className="w-16 h-16 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center border border-white/30">
-                            <FiMessageSquare size={32} />
-                        </div>
-                        <div>
-                            <h3 className="text-2xl font-black uppercase tracking-tight">WhatsApp Gateway</h3>
-                            <p className="text-emerald-100 text-sm font-medium opacity-80">Konfigurasi API Notifikasi & Otomatisasi Pesan Pelanggan</p>
-                        </div>
+        <div className="space-y-4 pb-8">
+            {/* Compact Header Banner */}
+            <div className="bg-emerald-600 dark:bg-emerald-700 rounded-xl p-4 text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center border border-white/20 shrink-0">
+                        <FiMessageSquare size={20} />
+                    </div>
+                    <div>
+                        <h3 className="text-sm sm:text-base font-bold">WhatsApp Gateway</h3>
+                        <p className="text-emerald-100 text-xs">Konfigurasi API Notifikasi & Otomatisasi Pesan Pelanggan</p>
                     </div>
                 </div>
+                <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider shrink-0 ${status.status === 'ready' ? 'bg-white/20 text-white' : 'bg-slate-900/30 text-emerald-100'}`}>
+                    {status.status === 'ready' ? 'Terhubung' : status.status}
+                </span>
             </div>
 
-
-
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
-                {/* Left Column: Connection & Test */}
-                <div className="xl:col-span-4 space-y-8">
-                    {/* Gateway API Configuration */}
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 p-8 shadow-sm">
-                        <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 mb-6 flex items-center gap-2">
-                            <FiSettings className="text-emerald-500" /> Gateway Config
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                {/* Left Column */}
+                <div className="xl:col-span-4 space-y-4">
+                    {/* Gateway Config */}
+                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-3 flex items-center gap-2">
+                            <FiSettings className="text-emerald-500" size={14} /> Gateway Config
                         </h4>
-                        <div className="space-y-4">
-                            <div className="space-y-2">
-                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Gateway URL</label>
+                        <div className="space-y-3">
+                            <div>
+                                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Gateway URL</label>
                                 <div className="relative">
-                                    <FiGlobe className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                                    <input 
+                                    <FiGlobe className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                                    <input
                                         type="text"
-                                        className="w-full pl-11 pr-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500 transition-all dark:text-white"
+                                        className="w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors dark:text-white"
                                         placeholder="https://wa.yourdomain.com"
                                         value={waGatewayUrl}
                                         onChange={e => setWaGatewayUrl(e.target.value)}
                                     />
                                 </div>
                             </div>
-                            <div className="space-y-2">
-                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">API Key</label>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">API Key</label>
                                 <div className="relative">
-                                    <FiKey className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                                    <input 
-                                        type={showApiKey ? "text" : "password"}
-                                        className="w-full pl-11 pr-12 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500 transition-all dark:text-white"
+                                    <FiKey className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                                    <input
+                                        type={showApiKey ? 'text' : 'password'}
+                                        className="w-full h-9 pl-9 pr-9 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors dark:text-white"
                                         placeholder="API Key..."
                                         value={waApiKey}
                                         onChange={e => setWaApiKey(e.target.value)}
@@ -162,89 +158,90 @@ export default function WhatsAppSettings({
                                     <button
                                         type="button"
                                         onClick={() => setShowApiKey(!showApiKey)}
-                                        className="absolute right-4 top-1/2 -translate-y-1/2 p-2 text-slate-400 hover:text-emerald-500 transition-colors"
+                                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-emerald-500 transition-colors"
                                     >
-                                        {showApiKey ? <FiEyeOff size={16} /> : <FiEye size={16} />}
+                                        {showApiKey ? <FiEyeOff size={14} /> : <FiEye size={14} />}
                                     </button>
                                 </div>
                             </div>
-                            <div className="pt-2">
-                                <button
-                                    onClick={saveSettings}
-                                    className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
-                                >
-                                    <FiSave /> Simpan Gateway
-                                </button>
-                            </div>
+                            <button
+                                type="button"
+                                onClick={saveSettings}
+                                className="w-full h-9 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
+                            >
+                                <FiSave size={14} /> Simpan Gateway
+                            </button>
                         </div>
                     </div>
 
-                    {/* Connection Status & QR */}
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 p-8 shadow-sm">
-                        <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 mb-6 flex items-center gap-2">
-                            <FiZap className="text-yellow-500" /> Koneksi Gateway
+                    {/* Connection Status */}
+                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-3 flex items-center gap-2">
+                            <FiZap className="text-amber-500" size={14} /> Koneksi Gateway
                         </h4>
 
                         <div className="flex flex-col items-center">
                             {status.status === 'qr' && status.qr ? (
-                                <div className="space-y-6 text-center">
-                                    <div className="p-4 bg-white rounded-3xl border-4 border-slate-100 shadow-inner">
-                                        <img src={status.qr} alt="WA QR Code" className="w-48 h-48 mx-auto" />
+                                <div className="space-y-3 text-center">
+                                    <div className="p-2.5 bg-white rounded-xl border border-slate-200 inline-block">
+                                        <img src={status.qr} alt="WA QR Code" className="w-40 h-40 mx-auto" />
                                     </div>
-                                    <div className="space-y-2">
-                                        <p className="text-sm font-black text-slate-800 dark:text-white uppercase">Tautkan Perangkat</p>
-                                        <p className="text-[10px] text-slate-500 font-medium px-4">Buka WhatsApp &gt; Perangkat Tertaut &gt; Tautkan Perangkat.</p>
-
+                                    <div>
+                                        <p className="text-xs font-bold text-slate-800 dark:text-white uppercase">Tautkan Perangkat</p>
+                                        <p className="text-[11px] text-slate-500 mt-0.5">Buka WhatsApp &gt; Perangkat Tertaut &gt; Tautkan Perangkat.</p>
                                     </div>
                                 </div>
                             ) : status.status === 'ready' ? (
-                                <div className="space-y-6 text-center w-full">
-                                    <div className="w-24 h-24 rounded-full bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20">
-                                        <FiCheckCircle size={48} />
+                                <div className="space-y-3 text-center w-full">
+                                    <div className="w-14 h-14 rounded-full bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 flex items-center justify-center mx-auto">
+                                        <FiCheckCircle size={28} />
                                     </div>
-                                    <div className="space-y-1">
-                                        <p className="text-lg font-black text-slate-800 dark:text-white uppercase tracking-tight">Terhubung</p>
-                                        <p className="text-xs font-bold text-emerald-500">{status.info?.pushname || 'WhatsApp Session'}</p>
-                                        <p className="text-[10px] text-slate-400 font-mono">{status.info?.wid?.user || waSenderNumber}</p>
+                                    <div>
+                                        <p className="text-sm font-bold text-slate-800 dark:text-white">Terhubung</p>
+                                        <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{status.info?.pushname || 'WhatsApp Session'}</p>
+                                        <p className="text-[11px] text-slate-400 tabular-nums">{status.info?.wid?.user || waSenderNumber}</p>
                                     </div>
-                                    <button 
+                                    <button
+                                        type="button"
                                         onClick={handleLogout}
-                                        className="w-full py-4 bg-rose-50 dark:bg-rose-900/10 text-rose-600 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-rose-600 hover:text-white transition-all flex items-center justify-center gap-2"
+                                        className="w-full h-9 bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 rounded-lg text-xs font-semibold hover:bg-rose-600 hover:text-white transition-colors flex items-center justify-center gap-1.5"
                                     >
-                                        <FiLogOut /> Putuskan Koneksi
+                                        <FiLogOut size={14} /> Putuskan Koneksi
                                     </button>
                                 </div>
                             ) : (status.status === 'connecting' || status.status === 'loading') ? (
-                                <div className="space-y-6 text-center w-full py-12">
-                                    <div className="relative">
-                                        <div className="w-24 h-24 rounded-full border-4 border-slate-100 dark:border-slate-800 border-t-emerald-500 animate-spin mx-auto" />
+                                <div className="space-y-3 text-center w-full py-6">
+                                    <div className="relative w-14 h-14 mx-auto">
+                                        <div className="w-14 h-14 rounded-full border-4 border-slate-100 dark:border-slate-800 border-t-emerald-500 animate-spin" />
                                         <div className="absolute inset-0 flex items-center justify-center text-emerald-500">
-                                            <FiRefreshCcw size={32} />
+                                            <FiRefreshCcw size={18} />
                                         </div>
                                     </div>
-                                    <div className="space-y-2">
-                                        <p className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight">Menyiapkan Browser...</p>
-                                        <p className="text-[10px] text-slate-500 font-medium animate-pulse">Sistem sedang membuka jalur komunikasi WhatsApp. Mohon tunggu sejenak.</p>
+                                    <div>
+                                        <p className="text-xs font-bold text-slate-800 dark:text-white">Menyiapkan Browser...</p>
+                                        <p className="text-[11px] text-slate-500 mt-0.5">Membuka jalur komunikasi WhatsApp. Mohon tunggu.</p>
                                     </div>
                                 </div>
                             ) : (
-                                <div className="space-y-6 text-center w-full py-4">
-                                    <div className="w-20 h-20 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto animate-pulse">
-                                        <FiSmartphone size={40} />
+                                <div className="space-y-3 text-center w-full py-2">
+                                    <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+                                        <FiSmartphone size={22} />
                                     </div>
-                                    <div className="space-y-2">
-                                        <p className="text-sm font-black text-slate-800 dark:text-white uppercase">Siap Menghubungkan</p>
-                                        <p className="text-[10px] text-slate-500 font-medium">Klik tombol di bawah untuk memunculkan QR Code.</p>
+                                    <div>
+                                        <p className="text-xs font-bold text-slate-800 dark:text-white">Siap Menghubungkan</p>
+                                        <p className="text-[11px] text-slate-500 mt-0.5">Klik tombol di bawah untuk memunculkan QR Code.</p>
                                     </div>
-                                    <button 
+                                    <button
+                                        type="button"
                                         onClick={handleInit}
                                         disabled={loadingStatus}
-                                        className="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20"
+                                        className="w-full h-9 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
                                     >
-                                        {loadingStatus ? <FiRefreshCcw className="animate-spin" /> : <FiLink />}
+                                        {loadingStatus ? <FiRefreshCcw className="animate-spin" size={14} /> : <FiLink size={14} />}
                                         Tautkan Sekarang
                                     </button>
-                                    <button 
+                                    <button
+                                        type="button"
                                         onClick={async () => {
                                             const res = await Swal.fire({
                                                 title: 'Reset Sesi WhatsApp?',
@@ -258,52 +255,53 @@ export default function WhatsAppSettings({
                                                 await api.post('/wa-gateway/reset');
                                                 showToast('Sesi berhasil direset', 'success');
                                                 fetchStatus();
-                                            } catch (e) {
+                                            } catch {
                                                 showToast('Gagal reset sesi', 'error');
                                             }
                                         }}
-                                        className="w-full py-2 text-[9px] font-bold text-slate-400 hover:text-rose-500 transition-colors uppercase tracking-widest"
+                                        className="w-full py-1 text-[11px] font-semibold text-slate-400 hover:text-rose-500 transition-colors"
                                     >
                                         Mulai Ulang / Reset Sesi
                                     </button>
                                 </div>
                             )}
-
-
                         </div>
                     </div>
 
-                    {/* Test Send Message */}
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 p-8 shadow-sm">
-                        <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 mb-6 flex items-center gap-2">
-                            <FiSend className="text-blue-500" /> Test Kirim Pesan
+                    {/* Test Send */}
+                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-3 flex items-center gap-2">
+                            <FiSend className="text-blue-500" size={14} /> Test Kirim Pesan
                         </h4>
-                        <div className="space-y-4">
-                            <div className="space-y-2">
-                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Nomor Tujuan</label>
-                                <input 
+                        <div className="space-y-3">
+                            <div>
+                                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Nomor Tujuan</label>
+                                <input
                                     type="text"
-                                    className="w-full px-5 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500 transition-all dark:text-white"
+                                    className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors dark:text-white tabular-nums"
                                     placeholder="628123..."
                                     value={testForm.to}
-                                    onChange={e => setTestForm({...testForm, to: e.target.value})}
+                                    onChange={e => setTestForm({ ...testForm, to: e.target.value })}
                                 />
                             </div>
-                            <div className="space-y-2">
-                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Pesan</label>
-                                <textarea 
+                            <div>
+                                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Pesan</label>
+                                <textarea
                                     rows="2"
-                                    className="w-full px-5 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500 transition-all dark:text-white resize-none"
+                                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors dark:text-white resize-none"
                                     value={testForm.message}
-                                    onChange={e => setTestForm({...testForm, message: e.target.value})}
+                                    onChange={e => setTestForm({ ...testForm, message: e.target.value })}
                                 />
                             </div>
-                            <button 
+                            <button
+                                type="button"
                                 onClick={handleTestSend}
                                 disabled={testLoading || status.status !== 'ready'}
-                                className={`w-full py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg ${status.status === 'ready' ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-500/20' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}
+                                className={`w-full h-9 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${status.status === 'ready'
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed'}`}
                             >
-                                {testLoading ? <FiRefreshCcw className="animate-spin" /> : <FiSend />}
+                                {testLoading ? <FiRefreshCcw className="animate-spin" size={14} /> : <FiSend size={14} />}
                                 Kirim Pesan Tes
                             </button>
                         </div>
@@ -311,72 +309,68 @@ export default function WhatsAppSettings({
                 </div>
 
                 {/* Right Column: Templates */}
-                <div className="xl:col-span-8 space-y-8">
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 p-8 shadow-sm">
-                        <div className="flex items-center justify-between mb-8">
-                            <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-3">
-                                <FiMessageSquare className="text-emerald-500" /> Template Notifikasi Otomatis
+                <div className="xl:col-span-8">
+                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+                        <div className="flex items-center justify-between gap-3 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                                <FiMessageSquare className="text-emerald-500" size={15} /> Template Notifikasi Otomatis
                             </h4>
-                            <div className="px-3 py-1 bg-blue-50 dark:bg-blue-900/20 text-blue-600 text-[9px] font-bold rounded-lg uppercase tracking-widest">
+                            <span className="px-2 py-0.5 bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 text-[10px] font-semibold rounded">
                                 Global Variables Enabled
-                            </div>
+                            </span>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                            {/* Template Invoice */}
-                            <div className="space-y-3">
-                                <label className="text-[10px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest ml-1 flex justify-between items-center">
-                                    <span>Invoice (Baru)</span>
-                                    <span className="text-[9px] text-emerald-500 lowercase opacity-60">{"{{name}}"}, {"{{invoice}}"}, {"{{total}}"}</span>
-                                </label>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <div className="flex justify-between items-center mb-1.5">
+                                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Invoice (Baru)</label>
+                                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400">{'{{name}}'}, {'{{invoice}}'}, {'{{total}}'}</span>
+                                </div>
                                 <textarea
                                     rows="4"
-                                    className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[1.5rem] text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500 transition-all dark:text-white resize-none shadow-inner"
+                                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors dark:text-white resize-none"
                                     value={waTemplateInv}
                                     onChange={e => setWaTemplateInv(e.target.value)}
                                     placeholder="Template saat transaksi baru dibuat..."
                                 />
                             </div>
 
-                            {/* Template Proses */}
-                            <div className="space-y-3">
-                                <label className="text-[10px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest ml-1 flex justify-between items-center">
-                                    <span>Update Proses</span>
-                                    <span className="text-[9px] text-emerald-500 lowercase opacity-60">{"{{name}}"}, {"{{invoice}}"}</span>
-                                </label>
+                            <div>
+                                <div className="flex justify-between items-center mb-1.5">
+                                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Update Proses</label>
+                                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400">{'{{name}}'}, {'{{invoice}}'}</span>
+                                </div>
                                 <textarea
                                     rows="4"
-                                    className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[1.5rem] text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500 transition-all dark:text-white resize-none shadow-inner"
+                                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors dark:text-white resize-none"
                                     value={waTemplateProcess}
                                     onChange={e => setWaTemplateProcess(e.target.value)}
                                     placeholder="Template saat pesanan masuk tahap produksi..."
                                 />
                             </div>
 
-                            {/* Template Selesai */}
-                            <div className="space-y-3">
-                                <label className="text-[10px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest ml-1 flex justify-between items-center">
-                                    <span>Pesanan Selesai</span>
-                                    <span className="text-[9px] text-emerald-500 lowercase opacity-60">{"{{name}}"}, {"{{invoice}}"}</span>
-                                </label>
+                            <div>
+                                <div className="flex justify-between items-center mb-1.5">
+                                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Pesanan Selesai</label>
+                                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400">{'{{name}}'}, {'{{invoice}}'}</span>
+                                </div>
                                 <textarea
                                     rows="4"
-                                    className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[1.5rem] text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500 transition-all dark:text-white resize-none shadow-inner"
+                                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors dark:text-white resize-none"
                                     value={waTemplateDone}
                                     onChange={e => setWaTemplateDone(e.target.value)}
                                     placeholder="Template saat pesanan siap diambil..."
                                 />
                             </div>
 
-                            {/* Template Kasir/Internal */}
-                            <div className="space-y-3">
-                                <label className="text-[10px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest ml-1 flex justify-between items-center">
-                                    <span>Laporan Kasir (Internal)</span>
-                                    <span className="text-[9px] text-emerald-500 lowercase opacity-60">{"{{invoice}}"}, {"{{total}}"}, {"{{user}}"}</span>
-                                </label>
+                            <div>
+                                <div className="flex justify-between items-center mb-1.5">
+                                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Laporan Kasir (Internal)</label>
+                                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400">{'{{invoice}}'}, {'{{total}}'}, {'{{user}}'}</span>
+                                </div>
                                 <textarea
                                     rows="4"
-                                    className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[1.5rem] text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500 transition-all dark:text-white resize-none shadow-inner"
+                                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors dark:text-white resize-none"
                                     value={waTemplateKasir}
                                     onChange={e => setWaTemplateKasir(e.target.value)}
                                     placeholder="Template untuk laporan transaksi internal..."
@@ -384,23 +378,32 @@ export default function WhatsAppSettings({
                             </div>
                         </div>
 
-                        <div className="mt-10 p-6 bg-slate-50 dark:bg-slate-800/50 rounded-3xl border border-slate-100 dark:border-slate-800">
-                            <h5 className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-2">
-                                <FiInfo className="text-blue-500" /> Panduan Variabel
-                            </h5>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                                {[
-                                    { tag: '{{name}}', desc: 'Nama Pelanggan' },
-                                    { tag: '{{invoice}}', desc: 'Nomor Invoice' },
-                                    { tag: '{{total}}', desc: 'Total Tagihan' },
-                                    { tag: '{{user}}', desc: 'Nama Kasir' },
-                                ].map(item => (
-                                    <div key={item.tag} className="space-y-1">
-                                        <code className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">{item.tag}</code>
-                                        <p className="text-[9px] font-medium text-slate-500">{item.desc}</p>
-                                    </div>
-                                ))}
+                        <div className="mt-4 p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2 flex items-center gap-1.5">
+                                    <FiInfo className="text-blue-500" size={13} /> Panduan Variabel
+                                </h5>
+                                <div className="flex flex-wrap gap-4">
+                                    {[
+                                        { tag: '{{name}}', desc: 'Pelanggan' },
+                                        { tag: '{{invoice}}', desc: 'Invoice' },
+                                        { tag: '{{total}}', desc: 'Tagihan' },
+                                        { tag: '{{user}}', desc: 'Kasir' },
+                                    ].map(item => (
+                                        <div key={item.tag} className="flex items-center gap-1.5 text-[11px]">
+                                            <code className="font-bold text-emerald-600 dark:text-emerald-400">{item.tag}</code>
+                                            <span className="text-slate-500">{item.desc}</span>
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
+                            <button
+                                type="button"
+                                onClick={saveSettings}
+                                className="h-9 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 shrink-0"
+                            >
+                                <FiSave size={14} /> Simpan Template
+                            </button>
                         </div>
                     </div>
                 </div>

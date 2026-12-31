@@ -1,9 +1,19 @@
 'use strict';
 const express = require('express');
 const router = express.Router();
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const { masterPool } = require('../config/database');
 const { verifyToken, requireRole } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+const {
+    createDesignerSchema,
+    updateDesignerSchema,
+    assignDesignerSchema,
+    finishDesignTaskSchema
+} = require('../validations/designerSchema');
+
+const INACTIVE_DP_TASK_STATUSES_SQL = "('batal', 'selesai', 'diambil', 'produksi', 'cetak', 'finishing')";
+const INACTIVE_SPK_STATUSES_SQL = "('Batal', 'batal', 'Selesai', 'selesai', 'Siap Diambil', 'Diambil', 'Proses Cetak', 'Dalam Proses Cetak', 'Finishing', 'Quality Control', 'QC')";
 
 // ── GET semua desainer + status ────────────────────────────────
 router.get('/', verifyToken, async (req, res) => {
@@ -21,12 +31,12 @@ router.get('/', verifyToken, async (req, res) => {
             LEFT JOIN design_assignments da
                 ON da.designer_id = u.id
                 AND da.status IN ('ditugaskan','dikerjakan')
-            LEFT JOIN dp_tasks dt 
-                ON da.task_id = dt.id 
-                AND dt.status NOT IN ('batal', 'selesai', 'diambil', 'produksi', 'cetak', 'finishing')
+            LEFT JOIN dp_tasks dt
+                ON da.task_id = dt.id
+                AND dt.status NOT IN ${INACTIVE_DP_TASK_STATUSES_SQL}
             LEFT JOIN spk s
                 ON da.task_id = s.id
-                AND s.status NOT IN ('Batal', 'batal', 'Selesai', 'Diambil', 'Proses Cetak', 'Finishing')
+                AND s.status NOT IN ${INACTIVE_SPK_STATUSES_SQL}
             WHERE u.role = 'desainer'
               AND u.is_active = 1
             ORDER BY u.name
@@ -45,7 +55,6 @@ router.get('/', verifyToken, async (req, res) => {
                     active_task: null
                 };
             }
-            // Only mark as busy if the assignment references a valid, existing task
             if (row.active_assignment_id && (row.dp_task_exists || row.spk_task_exists)) {
                 map[row.id].status_kerja = 'sibuk';
                 map[row.id].active_task = {
@@ -65,21 +74,18 @@ router.get('/', verifyToken, async (req, res) => {
 });
 
 // ── POST tambah desainer ─────────────────────────────────────────────────
-router.post('/', verifyToken, requireRole(['admin']), async (req, res) => {
+router.post('/', verifyToken, requireRole(['admin']), validate(createDesignerSchema), async (req, res) => {
     try {
         const { name, username, password } = req.body;
-        if (!name || !username || !password) {
-            return res.status(400).json({ message: 'Nama, username, dan password wajib diisi' });
-        }
 
         const [existing] = await req.db.query('SELECT id FROM users WHERE username = ?', [username]);
-        if (existing.length > 0) return res.status(400).json({ message: 'Username sudah digunakan' });
+        if (existing.length > 0) return res.status(409).json({ message: 'Username sudah digunakan' });
 
-        const id = 'des' + Date.now();
+        const id = 'des-' + crypto.randomUUID().slice(0, 8);
         const hashed = await bcrypt.hash(password, 10);
 
         await req.db.query(
-            `INSERT INTO users (id, name, username, password, role, is_active) VALUES (?, ?, ?, ?, 'desainer', TRUE)`,
+            `INSERT INTO users (id, name, username, password, role, is_active) VALUES (?, ?, ?, ?, 'desainer', 1)`,
             [id, name, username, hashed]
         );
 
@@ -90,20 +96,42 @@ router.post('/', verifyToken, requireRole(['admin']), async (req, res) => {
 });
 
 // ── PUT update desainer ───────────────────────────────────────────────────────
-router.put('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
+router.put('/:id', verifyToken, requireRole(['admin']), validate(updateDesignerSchema), async (req, res) => {
     try {
-        const { name, username, is_active, password } = req.body;
+        const [existingRows] = await req.db.query("SELECT * FROM users WHERE id = ? AND role = 'desainer'", [req.params.id]);
+        if (existingRows.length === 0) {
+            return res.status(404).json({ message: 'Desainer tidak ditemukan' });
+        }
+        const existing = existingRows[0];
 
-        if (password) {
+        const { name, username, is_active, isActive, password } = req.body;
+        const mergedName = name !== undefined ? name : existing.name;
+        const mergedUsername = username !== undefined ? username : existing.username;
+
+        if (mergedUsername !== existing.username) {
+            const [dup] = await req.db.query('SELECT id FROM users WHERE username = ? AND id != ?', [mergedUsername, req.params.id]);
+            if (dup.length > 0) {
+                return res.status(409).json({ message: 'Username sudah digunakan' });
+            }
+        }
+
+        let activeVal = existing.is_active;
+        if (isActive !== undefined) {
+            activeVal = isActive ? 1 : 0;
+        } else if (is_active !== undefined) {
+            activeVal = (is_active === true || Number(is_active) === 1) ? 1 : 0;
+        }
+
+        if (password && password.trim().length > 0) {
             const hashed = await bcrypt.hash(password, 10);
             await req.db.query(
                 `UPDATE users SET name = ?, username = ?, is_active = ?, password = ? WHERE id = ? AND role = 'desainer'`,
-                [name, username, is_active !== undefined ? is_active : true, hashed, req.params.id]
+                [mergedName, mergedUsername, activeVal, hashed, req.params.id]
             );
         } else {
             await req.db.query(
                 `UPDATE users SET name = ?, username = ?, is_active = ? WHERE id = ? AND role = 'desainer'`,
-                [name, username, is_active !== undefined ? is_active : true, req.params.id]
+                [mergedName, mergedUsername, activeVal, req.params.id]
             );
         }
         res.json({ message: 'Data desainer berhasil diperbarui' });
@@ -115,7 +143,10 @@ router.put('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
 // ── DELETE desainer ─────────────────────────────────────────────
 router.delete('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
     try {
-        await req.db.query(`UPDATE users SET is_active = FALSE WHERE id = ? AND role = 'desainer'`, [req.params.id]);
+        const [result] = await req.db.query(`UPDATE users SET is_active = 0 WHERE id = ? AND role = 'desainer'`, [req.params.id]);
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ message: 'Desainer tidak ditemukan' });
+        }
         res.json({ message: 'Operator desain berhasil dinonaktifkan' });
     } catch (e) {
         res.status(500).json({ message: e.message });
@@ -139,39 +170,69 @@ router.get('/assignments', verifyToken, async (req, res) => {
 });
 
 // ── POST tugaskan ─────────────────────────────────────────
-router.post('/assign', verifyToken, requireRole(['admin', 'operator', 'desainer']), async (req, res) => {
+router.post('/assign', verifyToken, requireRole(['admin', 'operator', 'desainer']), validate(assignDesignerSchema), async (req, res) => {
     try {
         const { task_id, designer_id } = req.body;
-        if (!task_id || !designer_id) return res.status(400).json({ message: 'Lengkapi data' });
+
+        const [designerRows] = await req.db.query(
+            "SELECT id, name FROM users WHERE id = ? AND role = 'desainer' AND is_active = 1",
+            [designer_id]
+        );
+        if (designerRows.length === 0) {
+            return res.status(404).json({ message: 'Desainer aktif tidak ditemukan' });
+        }
+
+        const [dpTaskRows] = await req.db.query('SELECT id FROM dp_tasks WHERE id = ?', [task_id]);
+        const [spkTaskRows] = await req.db.query('SELECT id FROM spk WHERE id = ?', [task_id]);
+        if (dpTaskRows.length === 0 && spkTaskRows.length === 0) {
+            return res.status(404).json({ message: 'Tugas (DP Task / SPK) tidak ditemukan' });
+        }
 
         const [busy] = await req.db.query(
-            `SELECT da.id 
+            `SELECT da.id
              FROM design_assignments da
              LEFT JOIN dp_tasks dt ON da.task_id = dt.id
              LEFT JOIN spk s ON da.task_id = s.id
-             WHERE da.designer_id = ? 
+             WHERE da.designer_id = ?
                AND da.status IN ('ditugaskan','dikerjakan')
-               AND (dt.status IS NULL OR dt.status NOT IN ('batal'))
-               AND (s.status IS NULL OR s.status NOT IN ('Batal', 'batal'))`,
+               AND (dt.id IS NOT NULL OR s.id IS NOT NULL)
+               AND (dt.id IS NULL OR dt.status NOT IN ${INACTIVE_DP_TASK_STATUSES_SQL})
+               AND (s.id IS NULL OR s.status NOT IN ${INACTIVE_SPK_STATUSES_SQL})`,
             [designer_id]
         );
-        if (busy.length > 0) return res.status(400).json({ message: 'Operator desain sedang sibuk' });
+        if (busy.length > 0) return res.status(409).json({ message: 'Operator desain sedang sibuk' });
 
         const [existing] = await req.db.query(
             `SELECT id FROM design_assignments WHERE task_id = ? AND status IN ('ditugaskan','dikerjakan')`,
             [task_id]
         );
-        if (existing.length > 0) return res.status(400).json({ message: 'Pesanan sudah ditugaskan' });
+        if (existing.length > 0) return res.status(409).json({ message: 'Pesanan sudah ditugaskan' });
 
-        await req.db.query(`INSERT INTO design_assignments (task_id, designer_id, status) VALUES (?, ?, 'ditugaskan')`, [task_id, designer_id]);
-
-        const [designer] = await req.db.query('SELECT name FROM users WHERE id = ?', [designer_id]);
-        await req.db.query(
-            `INSERT INTO activity_log (user_id, user_name, action, detail) VALUES (?, ?, ?, ?)`,
-            [req.user.id, req.user.name, 'Tugaskan Desainer', `Pesanan ${task_id} ditugaskan ke ${designer[0]?.name}`]
+        const [result] = await req.db.query(
+            `INSERT INTO design_assignments (task_id, designer_id, status) VALUES (?, ?, 'ditugaskan')`,
+            [task_id, designer_id]
         );
 
-        res.status(201).json({ message: 'Pesanan berhasil ditugaskan' });
+        await req.db.query(
+            `INSERT INTO activity_log (user_id, user_name, action, detail) VALUES (?, ?, ?, ?)`,
+            [req.user.id, req.user.name, 'Tugaskan Desainer', `Pesanan ${task_id} ditugaskan ke ${designerRows[0].name}`]
+        );
+
+        res.status(201).json({ message: 'Pesanan berhasil ditugaskan', id: result.insertId });
+    } catch (e) {
+        res.status(500).json({ message: e.message });
+    }
+});
+
+// ── DELETE assignment ────────────────────────────────────────────────────────
+router.delete('/assignments/:id', verifyToken, requireRole(['admin', 'operator']), async (req, res) => {
+    try {
+        const [existing] = await req.db.query('SELECT id FROM design_assignments WHERE id = ?', [req.params.id]);
+        if (existing.length === 0) {
+            return res.status(404).json({ message: 'Penugasan tidak ditemukan' });
+        }
+        await req.db.query('DELETE FROM design_assignments WHERE id = ?', [req.params.id]);
+        res.json({ message: 'Penugasan berhasil dibatalkan dan dihapus' });
     } catch (e) {
         res.status(500).json({ message: e.message });
     }
@@ -185,7 +246,7 @@ router.get('/my-tasks', verifyToken, async (req, res) => {
              SELECT da.*, u.name as designer_name,
                    COALESCE(dt.customerName, s.customer_name) as customerName,
                    COALESCE(dt.title, s.product_name) as title,
-                   COALESCE(dt.material_name, s.specs_material) as material_name, 
+                   COALESCE(dt.material_name, s.specs_material) as material_name,
                    dt.dimensions_w, dt.dimensions_h,
                    COALESCE(dt.pesan_desainer, s.specs_notes) as pesan_desainer,
                    CASE WHEN dt.id IS NOT NULL THEN 'digital' ELSE 'offset' END as task_type
@@ -195,10 +256,10 @@ router.get('/my-tasks', verifyToken, async (req, res) => {
             LEFT JOIN spk s ON da.task_id = s.id
             WHERE da.status NOT IN ('dibatalkan', 'selesai')
               AND (dt.id IS NOT NULL OR s.id IS NOT NULL)
-              AND (dt.id IS NULL OR dt.status NOT IN ('batal', 'selesai', 'diambil', 'produksi', 'cetak', 'finishing'))
-              AND (s.id IS NULL OR s.status NOT IN ('Batal', 'batal', 'Selesai', 'Diambil', 'Proses Cetak', 'Finishing'))
+              AND (dt.id IS NULL OR dt.status NOT IN ${INACTIVE_DP_TASK_STATUSES_SQL})
+              AND (s.id IS NULL OR s.status NOT IN ${INACTIVE_SPK_STATUSES_SQL})
         `;
-        let params = [];
+        const params = [];
 
         if (role === 'desainer') {
             query += ' AND da.designer_id = ?';
@@ -225,13 +286,19 @@ router.get('/my-tasks', verifyToken, async (req, res) => {
 });
 
 // ── PATCH mulai desain ────────────────────────────────────────────────────────
-router.patch('/tasks/:id/start', verifyToken, async (req, res) => {
+router.patch('/tasks/:id/start', verifyToken, requireRole(['desainer', 'admin']), async (req, res) => {
     try {
-        const [rows] = await req.db.query(`SELECT * FROM design_assignments WHERE id = ? AND designer_id = ?`, [req.params.id, req.user.id]);
+        const [rows] = await req.db.query(`SELECT * FROM design_assignments WHERE id = ?`, [req.params.id]);
         if (rows.length === 0) return res.status(404).json({ message: 'Penugasan tidak ditemukan' });
+        if (req.user.role === 'desainer' && rows[0].designer_id !== req.user.id) {
+            return res.status(403).json({ message: 'Akses Dilarang!' });
+        }
         if (rows[0].status !== 'ditugaskan') return res.status(400).json({ message: 'Tugas tidak bisa dimulai' });
 
-        await req.db.query(`UPDATE design_assignments SET status = 'dikerjakan', started_at = CURRENT_TIMESTAMP WHERE id = ?`, [req.params.id]);
+        await req.db.query(
+            `UPDATE design_assignments SET status = 'dikerjakan', started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+            [req.params.id]
+        );
         await req.db.query(
             `INSERT INTO activity_log (user_id, user_name, action, detail) VALUES (?, ?, ?, ?)`,
             [req.user.id, req.user.name, 'Mulai Desain', `Operator mulai mengerjakan pesanan ${rows[0].task_id}`]
@@ -244,14 +311,20 @@ router.patch('/tasks/:id/start', verifyToken, async (req, res) => {
 });
 
 // ── PATCH selesai desain ──────────────────────────────────────────────────────
-router.patch('/tasks/:id/finish', verifyToken, async (req, res) => {
+router.patch('/tasks/:id/finish', verifyToken, requireRole(['desainer', 'admin']), validate(finishDesignTaskSchema), async (req, res) => {
     try {
         const { catatan, file_hasil_desain } = req.body;
-        const [rows] = await req.db.query(`SELECT * FROM design_assignments WHERE id = ? AND designer_id = ?`, [req.params.id, req.user.id]);
+        const [rows] = await req.db.query(`SELECT * FROM design_assignments WHERE id = ?`, [req.params.id]);
         if (rows.length === 0) return res.status(404).json({ message: 'Penugasan tidak ditemukan' });
+        if (req.user.role === 'desainer' && rows[0].designer_id !== req.user.id) {
+            return res.status(403).json({ message: 'Akses Dilarang!' });
+        }
         if (rows[0].status !== 'dikerjakan') return res.status(400).json({ message: 'Tugas tidak bisa diselesaikan' });
 
-        await req.db.query(`UPDATE design_assignments SET status = 'selesai', finished_at = CURRENT_TIMESTAMP, catatan = ?, file_hasil_desain = ? WHERE id = ?`, [catatan || null, file_hasil_desain || null, req.params.id]);
+        await req.db.query(
+            `UPDATE design_assignments SET status = 'selesai', finished_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP, catatan = ?, file_hasil_desain = ? WHERE id = ?`,
+            [catatan || null, file_hasil_desain || null, req.params.id]
+        );
         await req.db.query(
             `INSERT INTO activity_log (user_id, user_name, action, detail) VALUES (?, ?, ?, ?)`,
             [req.user.id, req.user.name, 'Selesai Desain', `Operator menyelesaikan desain pesanan ${rows[0].task_id}`]

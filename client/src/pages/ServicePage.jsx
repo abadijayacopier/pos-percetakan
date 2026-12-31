@@ -1,41 +1,39 @@
 import { useState, useEffect, useMemo } from 'react';
 import Swal from 'sweetalert2';
 import {
-    FiCpu, FiPlus, FiSearch, FiFilter, FiCalendar, FiClock,
-    FiCheckCircle, FiAlertCircle, FiChevronRight, FiMoreVertical,
+    FiCpu, FiPlus, FiClock, FiCheckCircle, FiAlertCircle,
     FiPrinter, FiEdit2, FiTrash2, FiUser, FiInfo, FiActivity,
-    FiSettings, FiBox, FiPhone, FiCreditCard, FiShield, FiX, FiSave,
-    FiChevronLeft
+    FiSettings, FiBox, FiPhone, FiCreditCard, FiShield, FiSave,
+    FiDollarSign
 } from 'react-icons/fi';
 import api from '../services/api';
-import { formatRupiah } from '../utils';
+import { formatRupiah, formatDate } from '../utils';
 import PelunasanModal from '../components/PelunasanModal';
-import { FiDollarSign as FiDollar } from 'react-icons/fi';
-
-const formatDate = (dateStr, pattern = 'dd/MM/yyyy') => {
-    if (!dateStr) return '-';
-    const date = new Date(dateStr);
-    if (pattern === 'dd MMM yyyy HH:mm') {
-        return date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) + ' ' +
-            date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-    }
-    return date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
-};
+import PageHeader from '../components/ui/PageHeader';
+import StatStrip from '../components/ui/StatStrip';
+import DataToolbar from '../components/ui/DataToolbar';
+import CompactPagination from '../components/ui/CompactPagination';
+import Modal from '../components/Modal';
+import ViewModeToggle from '../components/ui/ViewModeToggle';
+import LoadingState from '../components/ui/LoadingState';
+import ErrorState from '../components/ui/ErrorState';
 
 export default function ServicePage({ onNavigate }) {
     const [services, setServices] = useState([]);
     const [customers, setCustomers] = useState([]);
     const [technicians, setTechnicians] = useState([]);
-    const [products, setProducts] = useState([]); // Opsi A
+    const [products, setProducts] = useState([]);
     const [searchQuery, setSearchQuery] = useState('');
     const [filterStatus, setFilterStatus] = useState('all');
     const [showForm, setShowForm] = useState(false);
     const [selectedService, setSelectedService] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
     const [page, setPage] = useState(1);
+    const [viewMode, setViewMode] = useState('card');
     const [settleTask, setSettleTask] = useState(null);
-    const PER_PAGE = 10;
+    const PER_PAGE = 15;
 
-    // Form State
     const [formData, setFormData] = useState({
         customerId: '',
         customerName: '',
@@ -51,14 +49,12 @@ export default function ServicePage({ onNavigate }) {
         spareparts: []
     });
 
-    useEffect(() => {
-        loadData();
-    }, []);
-
     const loadData = async () => {
+        setLoading(true);
+        setError(null);
         try {
             const [srvRes, custRes, usersRes, prodRes] = await Promise.all([
-                api.get('/service').catch(() => ({ data: [] })),
+                api.get('/service'),
                 api.get('/customers').catch(() => ({ data: [] })),
                 api.get('/users').catch(() => ({ data: [] })),
                 api.get('/products').catch(() => ({ data: [] }))
@@ -69,8 +65,33 @@ export default function ServicePage({ onNavigate }) {
             setProducts(prodRes.data || []);
         } catch (e) {
             console.error(e);
+            setError('Gagal memuat data tiket servis.');
+        } finally {
+            setLoading(false);
         }
     };
+
+    useEffect(() => {
+        let mounted = true;
+        Promise.all([
+            api.get('/service'),
+            api.get('/customers').catch(() => ({ data: [] })),
+            api.get('/users').catch(() => ({ data: [] })),
+            api.get('/products').catch(() => ({ data: [] }))
+        ]).then(([srvRes, custRes, usersRes, prodRes]) => {
+            if (!mounted) return;
+            setServices((srvRes.data || []).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+            setCustomers(custRes.data || []);
+            setTechnicians((usersRes.data || []).filter(u => u.role === 'teknisi'));
+            setProducts(prodRes.data || []);
+        }).catch(e => {
+            console.error(e);
+            if (mounted) setError('Gagal memuat data tiket servis.');
+        }).finally(() => {
+            if (mounted) setLoading(false);
+        });
+        return () => { mounted = false; };
+    }, []);
 
     const stats = useMemo(() => ({
         total: services.length,
@@ -91,21 +112,17 @@ export default function ServicePage({ onNavigate }) {
         });
     }, [services, searchQuery, filterStatus]);
 
+    const totalPages = Math.max(1, Math.ceil(filteredServices.length / PER_PAGE));
     const paginatedServices = useMemo(() => {
         return filteredServices.slice((page - 1) * PER_PAGE, page * PER_PAGE);
     }, [filteredServices, page]);
 
-    const totalPages = Math.ceil(filteredServices.length / PER_PAGE);
-
     const handleSearch = (v) => { setSearchQuery(v); setPage(1); };
-    const handleFilter = (v) => { setFilterStatus(v); setPage(1); };
 
     const handleSaveService = async (e) => {
         e.preventDefault();
         const totalSpareparts = formData.spareparts.reduce((sum, item) => sum + (Number(item.subtotal) || 0), 0);
         const totalCost = (Number(formData.laborCost) || 0) + totalSpareparts;
-
-        const technician = technicians.find(t => t.id === formData.technicianId);
 
         const getNextServiceNo = () => {
             if (selectedService?.serviceNo) return selectedService.serviceNo;
@@ -140,7 +157,6 @@ export default function ServicePage({ onNavigate }) {
             }))
         };
 
-
         try {
             if (selectedService) {
                 await api.put(`/service/${selectedService.id}`, newRecord);
@@ -156,8 +172,7 @@ export default function ServicePage({ onNavigate }) {
                 title: 'Berhasil',
                 text: 'Order service berhasil disimpan!',
                 timer: 1500,
-                showConfirmButton: false,
-                confirmButtonColor: 'var(--primary)'
+                showConfirmButton: false
             });
         } catch (error) {
             console.error('Save error:', error);
@@ -165,9 +180,7 @@ export default function ServicePage({ onNavigate }) {
                 icon: 'error',
                 title: 'Gagal',
                 text: error.response?.data?.message || 'Terjadi kesalahan sistem',
-                footer: error.response?.data?.error ? `<div class="text-xs text-red-500 font-code">Error: ${error.response.data.error}</div>` : null,
-                confirmButtonText: 'OKE',
-                confirmButtonColor: 'var(--primary)'
+                confirmButtonText: 'OKE'
             });
         }
     };
@@ -175,43 +188,27 @@ export default function ServicePage({ onNavigate }) {
     const handleDeleteService = async (id) => {
         const result = await Swal.fire({
             title: 'Hapus Tiket?',
-            text: "Data yang dihapus tidak dapat dikembalikan. Stok sparepart akan dikembalikan otomatis.",
+            text: 'Data yang dihapus tidak dapat dikembalikan. Stok sparepart akan dikembalikan otomatis.',
             icon: 'warning',
             showCancelButton: true,
-            confirmButtonColor: '#e11d48',
-            cancelButtonColor: '#64748b',
-            confirmButtonText: 'YA, HAPUS',
-            cancelButtonText: 'BATAL',
-            background: 'var(--sweetalert-bg)',
-            color: 'var(--sweetalert-color)',
+            confirmButtonText: 'Ya, Hapus',
+            cancelButtonText: 'Batal',
             customClass: {
-                popup: 'rounded-[2rem] border border-slate-200 dark:border-slate-800',
-                confirmButton: 'rounded-xl font-black uppercase tracking-widest text-[10px] bg-rose-600 hover:bg-rose-700 text-white px-6 py-2.5',
-                cancelButton: 'rounded-xl font-black uppercase tracking-widest text-[10px] bg-slate-500 hover:bg-slate-600 text-white px-6 py-2.5'
+                popup: 'rounded-xl border border-slate-200 dark:border-slate-800',
+                confirmButton: 'rounded-lg font-bold text-xs bg-rose-600 hover:bg-rose-700 text-white px-4 py-2',
+                cancelButton: 'rounded-lg font-bold text-xs bg-slate-500 hover:bg-slate-600 text-white px-4 py-2'
             },
-            buttonsStyling: false // Force use of Tailwind CSS classes
+            buttonsStyling: false
         });
 
         if (result.isConfirmed) {
             try {
                 await api.delete(`/service/${id}`);
-                Swal.fire({
-                    icon: 'success',
-                    title: 'Dihapus!',
-                    text: 'Tiket service berhasil dihapus.',
-                    timer: 1500,
-                    showConfirmButton: false
-                });
+                Swal.fire({ icon: 'success', title: 'Dihapus!', text: 'Tiket service berhasil dihapus.', timer: 1500, showConfirmButton: false });
                 loadData();
             } catch (error) {
-                console.error('Delete error:', error);
                 const errorMsg = error.response?.data?.message || error.response?.data?.error || error.message || 'Gagal menghapus tiket';
-                Swal.fire({
-                    icon: 'error',
-                    title: 'Gagal',
-                    text: errorMsg,
-                    footer: error.response?.data?.error ? `<div class="text-xs text-red-500 font-mono">Error: ${error.response.data.error}</div>` : null
-                });
+                Swal.fire({ icon: 'error', title: 'Gagal', text: errorMsg });
             }
         }
     };
@@ -263,158 +260,120 @@ export default function ServicePage({ onNavigate }) {
 
     const getStatusColor = (status) => {
         switch (status) {
-            case 'approval': return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800/50';
-            case 'pengerjaan': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border border-blue-200 dark:border-blue-800/50';
-            case 'selesai': return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50';
-            case 'diambil': return 'bg-slate-100 text-slate-700 dark:bg-slate-900/30 dark:text-slate-400 border border-slate-200 dark:border-slate-800/50';
-            case 'batal': return 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400 border border-rose-200';
+            case 'approval': return 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800/50';
+            case 'pengerjaan': return 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border border-blue-200 dark:border-blue-800/50';
+            case 'selesai': return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50';
+            case 'diambil': return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700';
+            case 'batal': return 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400 border border-rose-200 dark:border-rose-800/50';
             default: return 'bg-slate-100 text-slate-700';
         }
     };
 
-    return (
-        <div className="p-4 sm:p-8 space-y-8 font-display bg-slate-50/30 dark:bg-transparent min-h-screen">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
-                <div>
-                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-3 sm:gap-4">
-                        <div className="p-2 sm:p-3 bg-blue-600 rounded-2xl text-white shadow-xl shadow-blue-500/20">
-                            <FiCpu className="text-xl sm:text-2xl" />
-                        </div>
-                        <span className="truncate">Servis Mesin Fotocopy</span>
-                    </h1>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mt-2 ml-1 italic opacity-75">Tiket Perbaikan & Pemeliharaan Teknisi</p>
-                </div>
-                <button
-                    onClick={() => { setShowForm(true); setSelectedService(null); resetForm(); }}
-                    className="flex items-center justify-center gap-2 w-full md:w-auto bg-blue-600 hover:bg-blue-700 text-white px-8 py-4 rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all shadow-xl shadow-blue-500/20 active:scale-95 group"
-                >
-                    <FiPlus className="text-lg group-hover:rotate-90 transition-transform" />
-                    Tiket Baru
-                </button>
-            </div>
+    const inputClass = 'w-full h-9 px-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none';
 
-            {/* Stats Overview */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-                {[
-                    { label: 'Total Tiket', value: stats.total, icon: FiActivity, color: 'blue', sub: 'Semua Tiket' },
-                    { label: 'Menunggu', value: stats.pending, icon: FiClock, color: 'amber', sub: 'Perlu Konfirmasi' },
-                    { label: 'Proses', value: stats.active, icon: FiSettings, color: 'indigo', sub: 'Sedang Diperbaiki' },
-                    { label: 'Selesai', value: stats.completed, icon: FiCheckCircle, color: 'emerald', sub: 'Siap Diambil' },
-                ].map((s, i) => (
-                    <div key={i} className="bg-white dark:bg-slate-900 p-6 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center gap-5 group hover:shadow-md transition-all">
-                        <div className={`p-4 rounded-2xl transition-transform group-hover:scale-110 ${s.color === 'blue' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' :
-                            s.color === 'amber' ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-600' :
-                                s.color === 'indigo' ? 'bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600' :
-                                    'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600'
-                            }`}>
-                            <s.icon className="text-2xl" />
-                        </div>
-                        <div>
-                            <div className="flex items-center gap-2">
-                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">{s.label}</p>
-                                <span className="text-[8px] font-bold text-slate-300 dark:text-slate-600 uppercase border border-slate-100 dark:border-slate-800 px-1 rounded">{s.sub}</span>
-                            </div>
-                            <p className="text-2xl font-black text-slate-900 dark:text-white leading-none mt-2 italic tracking-tighter">
-                                {String(s.value).padStart(2, '0')}
-                            </p>
-                        </div>
-                    </div>
-                ))}
-            </div>
+    return (
+        <div className="p-3 sm:p-5 space-y-4 max-w-[1600px] mx-auto">
+            <PageHeader
+                icon={<FiCpu />}
+                title="Servis Mesin Fotocopy"
+                subtitle="Tiket perbaikan, alokasi sparepart, dan pemeliharaan teknisi"
+                actions={
+                    <button
+                        onClick={() => { setShowForm(true); setSelectedService(null); resetForm(); }}
+                        className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+                    >
+                        <FiPlus size={14} /> Tiket Baru
+                    </button>
+                }
+            />
+
+            <StatStrip
+                columns={4}
+                items={[
+                    { label: 'Total Tiket', value: String(stats.total).padStart(2, '0'), sub: 'Semua Tiket', icon: <FiActivity />, tone: 'blue' },
+                    { label: 'Menunggu', value: String(stats.pending).padStart(2, '0'), sub: 'Perlu Konfirmasi', icon: <FiClock />, tone: 'amber' },
+                    { label: 'Proses', value: String(stats.active).padStart(2, '0'), sub: 'Sedang Diperbaiki', icon: <FiSettings />, tone: 'sky' },
+                    { label: 'Selesai', value: String(stats.completed).padStart(2, '0'), sub: 'Siap Diambil', icon: <FiCheckCircle />, tone: 'emerald' },
+                ]}
+            />
 
             {/* Main Content: Table & Filters */}
-            <div className="bg-white dark:bg-slate-900 rounded-[2rem] sm:rounded-[2.5rem] shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden 
-                            flex flex-col w-full min-w-0">
-                <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col lg:flex-row gap-4 sm:gap-6 justify-between bg-slate-50/30 dark:bg-slate-800/20">
-                    <div className="relative flex-1 group w-full lg:max-w-xl">
-                        <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors" />
-                        <input
-                            type="text"
-                            placeholder="Cari Tiket, Pelanggan, atau Unit..."
-                            className="w-full pl-11 pr-4 py-3 sm:py-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-xs font-bold placeholder:text-slate-400 placeholder:font-medium"
-                            value={searchQuery}
-                            onChange={(e) => handleSearch(e.target.value)}
-                        />
-                    </div>
-                    <div className="flex gap-2 w-full overflow-auto pb-2 lg:pb-0 items-center custom-scrollbar">
-                        <div className="text-[10px] sm:text-xs font-black text-slate-400 uppercase tracking-widest mr-2 border-r border-slate-200 dark:border-slate-800 pr-4 whitespace-nowrap">Filter:</div>
-                        {['all', 'approval', 'pengerjaan', 'selesai'].map(status => (
-                            <button
-                                key={status}
-                                onClick={() => setFilterStatus(status)}
-                                className={`px-4 sm:px-6 py-2 sm:py-2.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${filterStatus === status
-                                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20'
-                                    : 'bg-white dark:bg-slate-800 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-700/50 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700'
-                                    }`}
-                            >
-                                {status === 'all' ? 'Semua' : status}
-                            </button>
-                        ))}
-                    </div>
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
+                <div className="p-3.5 border-b border-slate-100 dark:border-slate-800">
+                    <DataToolbar
+                        search={searchQuery}
+                        onSearchChange={handleSearch}
+                        searchPlaceholder="Cari tiket, pelanggan, unit, atau SN..."
+                        rightSlot={
+                            <div className="flex items-center gap-2 overflow-x-auto">
+                                <div className="flex items-center gap-1.5">
+                                    {['all', 'approval', 'pengerjaan', 'selesai'].map(status => (
+                                        <button
+                                            key={status}
+                                            onClick={() => { setFilterStatus(status); setPage(1); }}
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${filterStatus === status
+                                                ? 'bg-blue-600 text-white'
+                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                                }`}
+                                        >
+                                            {status === 'all' ? 'Semua' : status === 'approval' ? 'Menunggu' : status === 'pengerjaan' ? 'Proses' : 'Selesai'}
+                                        </button>
+                                    ))}
+                                </div>
+                                <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
+                            </div>
+                        }
+                    />
                 </div>
 
-                <div className="overflow-auto w-full">
-                    <table className="w-full text-left border-collapse md:min-w-[800px]">
-                        <thead>
-                            <tr className="border-b border-slate-100 dark:border-slate-800">
-                                <th className="p-4 sm:p-6 text-[10px] sm:text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest bg-slate-50/50 dark:bg-slate-800/10 whitespace-nowrap">ID Tiket</th>
-                                <th className="p-4 sm:p-6 text-[10px] sm:text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest bg-slate-50/50 dark:bg-slate-800/10">Pelanggan & Unit</th>
-                                <th className="p-4 sm:p-6 text-[10px] sm:text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest bg-slate-50/50 dark:bg-slate-800/10">Status Kerja</th>
-                                <th className="p-4 sm:p-6 text-[10px] sm:text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest bg-slate-50/50 dark:bg-slate-800/10 text-center">Teknisi</th>
-                                <th className="p-4 sm:p-6 text-[10px] sm:text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest bg-slate-50/50 dark:bg-slate-800/10 text-right">Progress/Est.</th>
-                                <th className="p-4 sm:p-6 text-[10px] sm:text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest bg-slate-50/50 dark:bg-slate-800/10 text-center w-24">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                            {paginatedServices.map((srv) => (
-                                <tr key={srv.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors group">
-                                    <td className="px-6 py-5">
-                                        <div className="flex flex-col">
-                                            <span className="font-black text-blue-600 dark:text-blue-400 text-xs font-mono tracking-wider bg-blue-50/50 dark:bg-blue-900/10 px-2 py-1 rounded w-fit">{srv.serviceNo}</span>
-                                            <span className="text-[9px] text-slate-400 mt-2 font-black uppercase tracking-widest">{formatDate(srv.createdAt, 'dd MMM yyyy HH:mm')}</span>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-5">
-                                        <div className="flex flex-col">
-                                            <span className="font-black text-slate-900 dark:text-white uppercase text-[11px] tracking-tight">{srv.customerName}</span>
-                                            <span className="text-[10px] font-bold text-slate-400 flex items-center gap-1.5 mt-1.5 opacity-75">
-                                                <FiBox className="text-blue-500" /> {srv.machineInfo} <span className="opacity-50">/</span> {srv.serialNo || 'N/A'}
-                                            </span>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-5">
-                                        <span className={`px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 shadow-sm ${getStatusColor(srv.status)}`}>
-                                            {srv.status === 'approval' ? <FiClock /> : srv.status === 'pengerjaan' ? <FiSettings className="animate-spin-slow" /> : <FiCheckCircle />}
-                                            {srv.status === 'approval' ? 'Menunggu' : srv.status}
-                                        </span>
-                                    </td>
-                                    <td className="px-6 py-5">
-                                        <div className="flex items-center gap-3">
-                                            <div className={`size-8 rounded-xl flex items-center justify-center text-[10px] transition-all shadow-sm ${srv.technicianId ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
-                                                <FiUser />
+                {error && <ErrorState message={error} onRetry={loadData} className="m-3.5" />}
+                {loading ? (
+                    <LoadingState variant="skeleton" rows={4} className="p-3.5" />
+                ) : viewMode === 'card' ? (
+                    <div className="p-3.5">
+                        {filteredServices.length > 0 && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                                {paginatedServices.map((srv) => (
+                                    <div
+                                        key={srv.id}
+                                        className="bg-slate-50/70 dark:bg-slate-900/50 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 flex flex-col justify-between gap-2.5 hover:border-blue-400/70 dark:hover:border-blue-500/50 transition-colors"
+                                    >
+                                        <div className="space-y-2">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div>
+                                                    <span className="font-bold text-blue-600 dark:text-blue-400 text-xs tabular-nums block">{srv.serviceNo}</span>
+                                                    <span className="text-[10px] text-slate-400 tabular-nums">{formatDate(srv.createdAt, 'dd MMM yyyy HH:mm')}</span>
+                                                </div>
+                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 ${getStatusColor(srv.status)}`}>
+                                                    {srv.status === 'approval' ? <FiClock size={10} /> : srv.status === 'pengerjaan' ? <FiSettings size={10} /> : <FiCheckCircle size={10} />}
+                                                    {srv.status === 'approval' ? 'Menunggu' : srv.status}
+                                                </span>
                                             </div>
-                                            <span className="text-[10px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-widest">
-                                                {srv.technicianName || technicians.find(t => t.id === srv.technicianId)?.name || 'Belum Ada Teknisi'}
-                                            </span>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-5 text-right">
-                                        <div className="font-black text-slate-900 dark:text-white text-xs italic tracking-tighter">
-                                            {formatRupiah(srv.totalCost)}
-                                        </div>
-                                        {srv.dpAmount > 0 && (
-                                            <div className="text-[9px] text-emerald-600 font-black uppercase tracking-widest mt-1 relative inline-flex items-center gap-1">
-                                                <div className="size-1 bg-emerald-500 rounded-full animate-pulse"></div>
-                                                DP: {formatRupiah(srv.dpAmount)}
+                                            <div>
+                                                <h4 className="font-bold text-slate-900 dark:text-white text-xs truncate">{srv.customerName}</h4>
+                                                <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5 truncate">
+                                                    <FiBox className="text-blue-500 shrink-0" size={11} /> {srv.machineInfo} · {srv.serialNo || 'N/A'}
+                                                </p>
                                             </div>
-                                        )}
-                                    </td>
-                                    <td className="px-6 py-5">
-                                        <div className="flex items-center justify-center gap-1.5">
+                                            <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                    <div className={`size-5 rounded flex items-center justify-center shrink-0 ${srv.technicianId ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-400'}`}>
+                                                        <FiUser size={10} />
+                                                    </div>
+                                                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate">
+                                                        {srv.technicianName || technicians.find(t => t.id === srv.technicianId)?.name || 'Belum Ditugaskan'}
+                                                    </span>
+                                                </div>
+                                                <div className="text-right tabular-nums shrink-0">
+                                                    <p className="font-bold text-slate-900 dark:text-white">{formatRupiah(srv.totalCost)}</p>
+                                                    {srv.dpAmount > 0 && <p className="text-[10px] text-emerald-600 font-semibold">DP: {formatRupiah(srv.dpAmount)}</p>}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-end gap-1">
                                             {[
                                                 {
-                                                    icon: <FiEdit2 />, label: 'Edit', color: 'blue', onClick: () => {
+                                                    icon: <FiEdit2 size={13} />, label: 'Edit', color: 'blue', onClick: () => {
                                                         setSelectedService(srv);
                                                         api.get(`/service/${srv.id}`).then(res => {
                                                             const detail = res.data;
@@ -439,18 +398,14 @@ export default function ServicePage({ onNavigate }) {
                                                         });
                                                     }
                                                 },
-                                                { icon: <FiPrinter />, label: 'Invoice', color: 'emerald', onClick: () => onNavigate('print-service-invoice', { serviceId: srv.id }) },
-                                                { icon: <FiShield />, label: 'Warranty', color: 'blue', onClick: () => onNavigate('print-warranty-sticker', { serviceId: srv.id }) },
-                                                { icon: <FiTrash2 />, label: 'Hapus', color: 'rose', onClick: () => handleDeleteService(srv.id) },
+                                                { icon: <FiPrinter size={13} />, label: 'Invoice', color: 'emerald', onClick: () => onNavigate('print-service-invoice', { serviceId: srv.id }) },
+                                                { icon: <FiShield size={13} />, label: 'Warranty', color: 'blue', onClick: () => onNavigate('print-warranty-sticker', { serviceId: srv.id }) },
+                                                { icon: <FiTrash2 size={13} />, label: 'Hapus', color: 'rose', onClick: () => handleDeleteService(srv.id) },
                                             ].map((btn, idx) => (
                                                 <button
                                                     key={idx}
                                                     onClick={btn.onClick}
-                                                    className={`p-2 rounded-xl text-slate-400 transition-all border border-transparent shadow-sm flex items-center justify-center
-                                                        ${btn.color === 'blue' ? 'hover:text-blue-600 hover:bg-white dark:hover:bg-slate-800 hover:border-blue-100 dark:hover:border-blue-900/50' :
-                                                            btn.color === 'emerald' ? 'hover:text-emerald-600 hover:bg-white dark:hover:bg-slate-800 hover:border-emerald-100 dark:hover:border-emerald-900/50' :
-                                                                'hover:text-rose-600 hover:bg-white dark:hover:bg-slate-800 hover:border-rose-100 dark:hover:border-rose-900/50'
-                                                        }`}
+                                                    className={`p-1.5 rounded-md text-slate-400 transition-colors ${btn.color === 'blue' ? 'hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20' : btn.color === 'emerald' ? 'hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20' : 'hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20'}`}
                                                     title={btn.label}
                                                 >
                                                     {btn.icon}
@@ -459,10 +414,119 @@ export default function ServicePage({ onNavigate }) {
                                             {srv.status === 'selesai' && (
                                                 <button
                                                     onClick={() => setSettleTask(srv)}
-                                                    className="p-2 rounded-xl text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-100 dark:border-emerald-800 transition-all shadow-sm flex items-center justify-center hover:bg-emerald-600 hover:text-white"
+                                                    className="p-1.5 rounded-md text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30 hover:bg-emerald-600 hover:text-white transition-colors"
                                                     title="Pelunasan & Ambil"
                                                 >
-                                                    <FiDollar />
+                                                    <FiDollarSign size={13} />
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse md:min-w-[820px]">
+                        <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
+                            <tr>
+                                <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">ID Tiket</th>
+                                <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Pelanggan &amp; Unit</th>
+                                <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Status</th>
+                                <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Teknisi</th>
+                                <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right">Estimasi</th>
+                                <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-center w-32">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {paginatedServices.map((srv) => (
+                                <tr key={srv.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors">
+                                    <td className="py-2.5 px-3">
+                                        <span className="font-bold text-blue-600 dark:text-blue-400 text-xs tabular-nums">{srv.serviceNo}</span>
+                                        <p className="text-[11px] text-slate-400 mt-0.5 tabular-nums">{formatDate(srv.createdAt, 'dd MMM yyyy HH:mm')}</p>
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                        <p className="font-bold text-slate-900 dark:text-white text-xs">{srv.customerName}</p>
+                                        <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                                            <FiBox className="text-blue-500 shrink-0" size={11} /> {srv.machineInfo} · {srv.serialNo || 'N/A'}
+                                        </p>
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 ${getStatusColor(srv.status)}`}>
+                                            {srv.status === 'approval' ? <FiClock size={11} /> : srv.status === 'pengerjaan' ? <FiSettings size={11} /> : <FiCheckCircle size={11} />}
+                                            {srv.status === 'approval' ? 'Menunggu' : srv.status}
+                                        </span>
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                        <div className="flex items-center gap-2">
+                                            <div className={`size-6 rounded-md flex items-center justify-center text-[11px] ${srv.technicianId ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
+                                                <FiUser size={11} />
+                                            </div>
+                                            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                                                {srv.technicianName || technicians.find(t => t.id === srv.technicianId)?.name || 'Belum Ditugaskan'}
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right tabular-nums">
+                                        <div className="font-bold text-slate-900 dark:text-white text-xs">
+                                            {formatRupiah(srv.totalCost)}
+                                        </div>
+                                        {srv.dpAmount > 0 && (
+                                            <div className="text-[11px] text-emerald-600 font-semibold">
+                                                DP: {formatRupiah(srv.dpAmount)}
+                                            </div>
+                                        )}
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                        <div className="flex items-center justify-center gap-1">
+                                            {[
+                                                {
+                                                    icon: <FiEdit2 size={14} />, label: 'Edit', color: 'blue', onClick: () => {
+                                                        setSelectedService(srv);
+                                                        api.get(`/service/${srv.id}`).then(res => {
+                                                            const detail = res.data;
+                                                            setFormData({
+                                                                customerId: detail.customerId || '',
+                                                                customerName: detail.customerName || '',
+                                                                phone: detail.phone || '',
+                                                                machineInfo: detail.machineInfo || '',
+                                                                serialNo: detail.serialNo || '',
+                                                                complaint: detail.complaint || '',
+                                                                condition: detail.conditionPhysic || detail.condition || '',
+                                                                priority: detail.priority || 'normal',
+                                                                technicianId: detail.technicianId || '',
+                                                                laborCost: detail.laborCost || 0,
+                                                                dpAmount: detail.dpAmount || 0,
+                                                                spareparts: detail.spareparts || [],
+                                                                status: detail.status || 'approval'
+                                                            });
+                                                            setShowForm(true);
+                                                        }).catch(() => {
+                                                            Swal.fire({ icon: 'error', title: 'Gagal', text: 'Gagal memuat detail tiket', timer: 3000 });
+                                                        });
+                                                    }
+                                                },
+                                                { icon: <FiPrinter size={14} />, label: 'Invoice', color: 'emerald', onClick: () => onNavigate('print-service-invoice', { serviceId: srv.id }) },
+                                                { icon: <FiShield size={14} />, label: 'Warranty', color: 'blue', onClick: () => onNavigate('print-warranty-sticker', { serviceId: srv.id }) },
+                                                { icon: <FiTrash2 size={14} />, label: 'Hapus', color: 'rose', onClick: () => handleDeleteService(srv.id) },
+                                            ].map((btn, idx) => (
+                                                <button
+                                                    key={idx}
+                                                    onClick={btn.onClick}
+                                                    className={`p-1.5 rounded-md text-slate-400 transition-colors ${btn.color === 'blue' ? 'hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20' : btn.color === 'emerald' ? 'hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20' : 'hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20'}`}
+                                                    title={btn.label}
+                                                >
+                                                    {btn.icon}
+                                                </button>
+                                            ))}
+                                            {srv.status === 'selesai' && (
+                                                <button
+                                                    onClick={() => setSettleTask(srv)}
+                                                    className="p-1.5 rounded-md text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30 hover:bg-emerald-600 hover:text-white transition-colors"
+                                                    title="Pelunasan & Ambil"
+                                                >
+                                                    <FiDollarSign size={14} />
                                                 </button>
                                             )}
                                         </div>
@@ -471,423 +535,309 @@ export default function ServicePage({ onNavigate }) {
                             ))}
                         </tbody>
                     </table>
+                </div>
+                )}
 
                     {filteredServices.length === 0 && (
-                        <div className="py-24 flex flex-col items-center justify-center text-center">
-                            <div className="size-20 rounded-full bg-slate-50 dark:bg-slate-800/50 flex items-center justify-center mb-6 border border-slate-100 dark:border-slate-800">
-                                <FiCpu size={32} className="text-slate-200 dark:text-slate-700" />
-                            </div>
-                            <p className="text-xs font-black text-slate-400 uppercase tracking-[0.2em] italic">Database tiket kosong / tidak ditemukan</p>
+                        <div className="py-14 flex flex-col items-center justify-center text-center">
+                            <FiCpu size={28} className="text-slate-300 dark:text-slate-700 mb-2" />
+                            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Database tiket kosong / tidak ditemukan</p>
                             <button
                                 onClick={() => { setSearchQuery(''); setFilterStatus('all'); }}
-                                className="mt-4 text-[10px] font-black text-blue-600 uppercase tracking-widest hover:underline"
+                                className="mt-2 text-xs font-semibold text-blue-600 hover:underline"
                             >
                                 Reset Pencarian
                             </button>
                         </div>
                     )}
-                </div>
 
-                {/* Pagination */}
-                {filteredServices.length > PER_PAGE && (
-                    <div className="p-6 bg-slate-50/30 dark:bg-slate-800/30 border-t border-slate-50 dark:border-slate-800 flex items-center justify-between gap-4 flex-wrap">
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                            Displaying {(page - 1) * PER_PAGE + 1}–{Math.min(page * PER_PAGE, filteredServices.length)} of {filteredServices.length} service records
-                        </p>
-                        <div className="flex items-center gap-2">
-                            <button
-                                onClick={() => setPage(p => Math.max(1, p - 1))}
-                                disabled={page === 1}
-                                className="size-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all shadow-sm text-slate-600 dark:text-slate-400"
-                            >
-                                <FiChevronLeft size={18} />
-                            </button>
-                            <span className="text-xs font-black min-w-[3rem] text-center dark:text-white">
-                                {page} <span className="text-slate-400">/</span> {totalPages}
-                            </span>
-                            <button
-                                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                                disabled={page === totalPages}
-                                className="size-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all shadow-sm text-slate-600 dark:text-slate-400"
-                            >
-                                <FiChevronRight size={18} />
-                            </button>
-                        </div>
+                {filteredServices.length > 0 && (
+                    <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-slate-800">
+                        <CompactPagination
+                            page={page}
+                            totalPages={totalPages}
+                            totalItems={filteredServices.length}
+                            perPage={PER_PAGE}
+                            onPageChange={setPage}
+                            itemLabel="tiket"
+                        />
                     </div>
                 )}
             </div>
 
             {/* Service Ticket Modal */}
-            {showForm && (
-                <div className="fixed inset-0 z-[110] flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-md animate-in fade-in duration-200">
-                    <div className="bg-white dark:bg-slate-900 w-full max-w-5xl max-h-[96vh] sm:max-h-[90vh] overflow-hidden rounded-[2rem] sm:rounded-[3rem] shadow-2xl flex flex-col border border-slate-200 dark:border-slate-800 slide-in-from-bottom-12 duration-500 transform transition-all">
-                        <div className="p-4 sm:p-8 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/30">
-                            <div className="flex items-center gap-3 sm:gap-6">
-                                <div className={`p-3 sm:p-4 rounded-2xl sm:rounded-3xl text-white shadow-xl ${selectedService ? 'bg-blue-600 shadow-blue-500/20' : 'bg-emerald-600 shadow-emerald-500/20'}`}>
-                                    {selectedService ? <FiEdit2 size={20} className="sm:w-6 sm:h-6" /> : <FiPlus size={20} className="sm:w-6 sm:h-6" />}
-                                </div>
-                                <div className="min-w-0">
-                                    <h2 className="text-base sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight sm:tracking-tighter uppercase italic flex flex-wrap items-center gap-2 sm:gap-3">
-                                        {selectedService ? 'Koreksi Tiket' : 'Tiket Servis Baru'}
-                                        {selectedService && <span className="text-[10px] sm:text-sm font-black text-blue-600 bg-blue-50 dark:bg-blue-900/20 px-2 sm:px-3 py-1 rounded-lg sm:rounded-xl not-italic tracking-normal">{selectedService.serviceNo}</span>}
-                                    </h2>
-                                    <p className="text-[8px] sm:text-[10px] text-slate-400 font-bold uppercase tracking-[0.1em] sm:tracking-[0.2em] mt-1 sm:mt-2 italic opacity-75 underline decoration-blue-500/30 underline-offset-4 hidden sm:block">Maintenance & Repair Log Authorization</p>
-                                </div>
-                            </div>
+            <Modal
+                isOpen={showForm}
+                onClose={() => setShowForm(false)}
+                title={selectedService ? `Koreksi Tiket ${selectedService.serviceNo}` : 'Tiket Servis Baru'}
+                icon={selectedService ? <FiEdit2 className="text-blue-600" /> : <FiPlus className="text-emerald-600" />}
+                size="size-xl"
+                footer={
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 w-full">
+                        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                            <FiInfo className="text-blue-600 shrink-0" size={14} />
+                            <span>Pastikan diagnosis awal disetujui pelanggan sebelum masuk fase pengerjaan.</span>
+                        </div>
+                        <div className="flex gap-2 w-full sm:w-auto shrink-0">
                             <button
+                                type="button"
                                 onClick={() => setShowForm(false)}
-                                className="group w-10 h-10 sm:w-14 sm:h-14 flex items-center justify-center rounded-xl sm:rounded-[1.5rem] bg-white dark:bg-slate-800 text-slate-400 hover:text-rose-600 transition-all shadow-sm border border-transparent hover:border-rose-100 dark:hover:border-rose-900/50 flex-shrink-0"
+                                className="flex-1 sm:flex-none px-4 py-2 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50"
                             >
-                                <FiX className="text-xl sm:text-2xl group-hover:rotate-180 transition-transform duration-500" />
+                                Batal
+                            </button>
+                            <button
+                                form="serviceForm"
+                                type="submit"
+                                className="flex-1 sm:flex-none px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center justify-center gap-1.5"
+                            >
+                                <FiSave size={14} /> Simpan Tiket
                             </button>
                         </div>
-
-                        <div className="flex-1 overflow-y-auto p-4 sm:p-10 custom-scrollbar bg-white dark:bg-transparent">
-                            <form id="serviceForm" onSubmit={handleSaveService} className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-10">
-                                {/* Left Column: Client & Unit */}
-                                <div className="lg:col-span-12 xl:col-span-5 space-y-8">
-                                    <div className="p-6 bg-blue-50 dark:bg-blue-900/10 rounded-3xl border border-blue-100 dark:border-blue-800/50 space-y-6 relative overflow-hidden">
-                                        <div className="absolute top-0 right-0 w-40 h-40 bg-blue-600/5 rounded-full -mr-20 -mt-20 blur-3xl"></div>
-
-                                        <div className="flex items-center gap-3 relative z-10">
-                                            <FiUser className="text-blue-600" />
-                                            <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-widest">Identitas Pelanggan</h3>
-                                        </div>
-
-                                        <div className="space-y-4 relative z-10">
-                                            <div className="space-y-2">
-                                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Database Pelanggan *</label>
-                                                <select
-                                                    required
-                                                    className="w-full bg-white dark:bg-slate-900 border border-blue-100 dark:border-blue-800/50 rounded-2xl py-3.5 px-4 text-xs font-black focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all appearance-none cursor-pointer"
-                                                    value={formData.customerId}
-                                                    onChange={(e) => {
-                                                        const c = customers.find(x => x.id === e.target.value);
-                                                        setFormData({ ...formData, customerId: e.target.value, customerName: c?.name || '', phone: c?.phone || '' });
-                                                    }}
-                                                >
-                                                    <option value="">-- PILIH DATA PELANGGAN --</option>
-                                                    {customers.map(c => <option key={c.id} value={c.id}>{c.name.toUpperCase()} {c.company ? `(${c.company.toUpperCase()})` : ''}</option>)}
-                                                </select>
-                                            </div>
-                                            <div className="space-y-2">
-                                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1 leading-none italic opacity-75">Verified Phone No.</label>
-                                                <div className="flex gap-2">
-                                                    <div className="flex-1 bg-white/50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 rounded-2xl py-3.5 px-4 text-xs font-mono font-bold text-slate-500 flex items-center gap-2">
-                                                        <FiPhone size={12} className="text-emerald-500" />
-                                                        {formData.phone || 'AUTO-FETCHED'}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className="p-6 bg-slate-50 dark:bg-slate-800/40 rounded-3xl border border-slate-100 dark:border-slate-800 space-y-6">
-                                        <div className="flex items-center gap-3">
-                                            <FiBox className="text-slate-400" />
-                                            <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-widest">Parameter Unit</h3>
-                                        </div>
-
-                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                            <div className="md:col-span-2 space-y-2">
-                                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Nama Model / Tipe Mesin *</label>
-                                                <input
-                                                    required
-                                                    type="text"
-                                                    placeholder="Contoh: Kyocera TASKalfa 2554ci"
-                                                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl py-3.5 px-4 text-xs font-black focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all placeholder:text-slate-400/50"
-                                                    value={formData.machineInfo}
-                                                    onChange={(e) => setFormData({ ...formData, machineInfo: e.target.value })}
-                                                />
-                                            </div>
-                                            <div className="space-y-2">
-                                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Serial Number (SN)</label>
-                                                <input
-                                                    type="text"
-                                                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl py-3.5 px-4 text-xs font-mono font-bold focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all placeholder:text-slate-400/50"
-                                                    placeholder="X-000-000"
-                                                    value={formData.serialNo}
-                                                    onChange={(e) => setFormData({ ...formData, serialNo: e.target.value })}
-                                                />
-                                            </div>
-                                            <div className="space-y-2">
-                                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Status Fisik</label>
-                                                <input
-                                                    type="text"
-                                                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl py-3.5 px-4 text-xs font-bold focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all placeholder:text-slate-400/50"
-                                                    placeholder="Lecet halus, dll..."
-                                                    value={formData.condition}
-                                                    onChange={(e) => setFormData({ ...formData, condition: e.target.value })}
-                                                />
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Right Column: Issues, Spareparts, Costs */}
-                                <div className="lg:col-span-12 xl:col-span-7 space-y-8">
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                                        <div className="space-y-6">
-                                            <div className="flex items-center gap-3">
-                                                <FiAlertCircle className="text-rose-500" />
-                                                <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-widest">Diagnosis Problem</h3>
-                                            </div>
-                                            <div className="space-y-4">
-                                                <div className="space-y-2">
-                                                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Keluhan Kerusakan *</label>
-                                                    <textarea
-                                                        required
-                                                        rows="3"
-                                                        placeholder="Deskripsikan masalah mesin secara detail..."
-                                                        className="w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700 rounded-[1.5rem] py-3.5 px-4 text-xs font-bold focus:ring-4 focus:ring-rose-500/10 focus:border-rose-500 transition-all placeholder:text-slate-400/50 resize-none"
-                                                        value={formData.complaint}
-                                                        onChange={(e) => setFormData({ ...formData, complaint: e.target.value })}
-                                                    />
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-4">
-                                                    <div className="space-y-2">
-                                                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Assign Teknisi *</label>
-                                                        <select
-                                                            required
-                                                            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl py-3.5 px-4 text-xs font-black focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all appearance-none cursor-pointer"
-                                                            value={formData.technicianId}
-                                                            onChange={(e) => setFormData({ ...formData, technicianId: e.target.value })}
-                                                        >
-                                                            <option value="">-- PILIH TEKNISI --</option>
-                                                            {technicians.map(t => <option key={t.id} value={t.id}>{t.name.toUpperCase()}</option>)}
-                                                        </select>
-                                                    </div>
-                                                    <div className="space-y-2">
-                                                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Prioritas Kerja</label>
-                                                        <select
-                                                            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl py-3.5 px-4 text-xs font-black focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all appearance-none cursor-pointer text-indigo-600 uppercase"
-                                                            value={formData.priority}
-                                                            onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-                                                        >
-                                                            <option value="low">Standard</option>
-                                                            <option value="normal">Normal</option>
-                                                            <option value="urgent">Urgent / High</option>
-                                                        </select>
-                                                    </div>
-                                                </div>
-                                                <div className="space-y-2">
-                                                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Status Operasional (Real-time)</label>
-                                                    <select
-                                                        className="w-full bg-slate-900 text-white rounded-2xl py-3.5 px-4 text-[10px] font-black uppercase tracking-widest focus:ring-4 focus:ring-blue-500/20 transition-all cursor-pointer"
-                                                        value={formData.status || 'approval'}
-                                                        onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                                                    >
-                                                        <option value="approval">Menunggu Persetujuan (Tiket Baru)</option>
-                                                        <option value="pengerjaan">Sedang Dikerjakan (Proses)</option>
-                                                        <option value="selesai">Siap Diambil (Selesai)</option>
-                                                        <option value="diambil">Sudah Diambil (Arsip)</option>
-                                                    </select>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div className="space-y-6">
-                                            <div className="flex items-center justify-between">
-                                                <div className="flex items-center gap-3">
-                                                    <FiSettings className="text-emerald-500" />
-                                                    <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-widest">Alokasi Suku Cadang</h3>
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={addSparepart}
-                                                    className="p-2.5 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all shadow-sm border border-emerald-100 dark:border-emerald-800/50"
-                                                >
-                                                    <FiPlus size={14} />
-                                                </button>
-                                            </div>
-
-                                            <div className="space-y-3 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
-                                                {formData.spareparts.map((part) => (
-                                                    <div key={part.id} className="p-4 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4 group relative hover:border-emerald-200 transition-colors">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => removeSparepart(part.id)}
-                                                            className="absolute top-2 right-2 p-1.5 text-slate-300 hover:text-rose-600 transition-colors opacity-0 group-hover:opacity-100"
-                                                        >
-                                                            <FiTrash2 size={12} />
-                                                        </button>
-                                                        <div className="space-y-4">
-                                                            <div className="space-y-2">
-                                                                <label className="text-[7px] font-black text-slate-400 uppercase tracking-widest ml-1">Pilih Sparepart dari Inventory</label>
-                                                                <select
-                                                                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-xl py-2 px-3 text-[10px] font-black focus:ring-2 focus:ring-emerald-500 appearance-none cursor-pointer"
-                                                                    value={part.productId || ''}
-                                                                    onChange={(e) => {
-                                                                        const p = products.find(prod => prod.id === e.target.value);
-                                                                        if (p) {
-                                                                            updateSparepart(part.id, 'productId', p.id);
-                                                                            updateSparepart(part.id, 'name', p.name);
-                                                                            updateSparepart(part.id, 'price', p.sellPrice);
-                                                                        } else {
-                                                                            updateSparepart(part.id, 'productId', '');
-                                                                        }
-                                                                    }}
-                                                                >
-                                                                    <option value="">-- PILIH BARANG --</option>
-                                                                    {products.filter(p => !p.category_name || p.category_name.toLowerCase().includes('sparepart')).map(p => (
-                                                                        <option key={p.id} value={p.id}>{p.name.toUpperCase()} (STOK: {p.stock})</option>
-                                                                    ))}
-                                                                </select>
-                                                            </div>
-
-                                                            <div className="space-y-2">
-                                                                <label className="text-[7px] font-black text-slate-400 uppercase tracking-widest ml-1">Nama Deskripsi (Custom)</label>
-                                                                <input
-                                                                    type="text"
-                                                                    placeholder="Nama Komponen / Sparepart"
-                                                                    className="w-full bg-transparent border-b border-slate-100 dark:border-slate-800 p-0 focus:ring-0 font-black text-[11px] text-slate-800 dark:text-white uppercase placeholder:text-slate-300 placeholder:normal-case"
-                                                                    value={part.name}
-                                                                    onChange={(e) => updateSparepart(part.id, 'name', e.target.value)}
-                                                                />
-                                                            </div>
-                                                        </div>
-
-                                                        <div className="flex gap-4 items-center">
-                                                            <div className="flex-1 flex flex-col gap-1">
-                                                                <span className="text-[7px] font-black text-slate-400 uppercase tracking-widest ml-1">Quantity/Qty</span>
-                                                                <input
-                                                                    type="number"
-                                                                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-lg py-1.5 px-2 text-xs font-black focus:ring-2 focus:ring-emerald-500"
-                                                                    value={part.qty}
-                                                                    onChange={(e) => updateSparepart(part.id, 'qty', e.target.value)}
-                                                                />
-                                                            </div>
-                                                            <div className="flex-2 flex flex-col gap-1">
-                                                                <span className="text-[7px] font-black text-slate-400 uppercase tracking-widest ml-1">Harga (Rp)</span>
-                                                                <input
-                                                                    type="number"
-                                                                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-lg py-1.5 px-2 text-xs font-black focus:ring-2 focus:ring-emerald-500"
-                                                                    placeholder="Harga Satuan..."
-                                                                    value={part.price}
-                                                                    onChange={(e) => updateSparepart(part.id, 'price', e.target.value)}
-                                                                />
-                                                            </div>
-                                                            <div className="flex-2 text-right">
-                                                                <span className="text-[7px] font-black text-emerald-400 uppercase tracking-widest block mb-1">Subtotal</span>
-                                                                <span className="font-black text-slate-900 dark:text-white text-[11px] italic tracking-tight">
-                                                                    {formatRupiah(part.subtotal || 0)}
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                ))}
-
-                                                {formData.spareparts.length === 0 && (
-                                                    <div className="py-10 text-center border-2 border-dashed border-slate-100 dark:border-slate-800 rounded-[2rem] flex flex-col items-center gap-2">
-                                                        <FiBox size={24} className="text-slate-200" />
-                                                        <p className="text-[9px] font-black text-slate-300 uppercase tracking-widest">Tidak ada komponen yang ditambahkan</p>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Financial Settlement */}
-                                    <div className="p-8 bg-slate-900 dark:bg-slate-950 rounded-[2.5rem] text-white flex flex-col gap-8 relative overflow-hidden group">
-                                        <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-r from-blue-600/10 to-transparent pointer-events-none"></div>
-                                        <div className="absolute bottom-0 right-0 w-48 h-48 bg-blue-600/5 rounded-full -mb-24 -mr-24 blur-3xl group-hover:scale-125 transition-transform duration-700"></div>
-
-                                        <div className="space-y-6 flex-1 w-full">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-2.5 bg-blue-500/10 rounded-xl text-blue-500 shadow-lg shadow-blue-500/10">
-                                                    <FiCreditCard size={18} />
-                                                </div>
-                                                <h3 className="text-xs font-black uppercase tracking-[0.2em] text-slate-300 italic">Analisis Penyelesaian Keuangan</h3>
-                                            </div>
-                                            <div className="flex flex-col md:flex-row gap-6 relative z-10 w-full">
-                                                <div className="flex-1 space-y-3">
-                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Biaya Jasa / Service (Rp)</label>
-                                                    <div className="relative">
-                                                        <span className="absolute left-5 top-1/2 -translate-y-1/2 text-xs font-black text-blue-500 italic">IDR</span>
-                                                        <input
-                                                            type="number"
-                                                            className="w-full bg-white/10 dark:bg-slate-800/80 border border-white/10 rounded-2xl py-6 pl-16 pr-6 text-3xl font-black text-white focus:ring-4 focus:ring-blue-500/30 focus:border-blue-500 transition-all tracking-tighter appearance-none no-spinner"
-                                                            value={formData.laborCost}
-                                                            onChange={(e) => setFormData({ ...formData, laborCost: e.target.value })}
-                                                            placeholder="0"
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="flex-1 space-y-3">
-                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Uang Muka / DP (Rp)</label>
-                                                    <div className="relative">
-                                                        <span className="absolute left-5 top-1/2 -translate-y-1/2 text-xs font-black text-emerald-500 italic">IDR</span>
-                                                        <input
-                                                            type="number"
-                                                            className="w-full bg-white/10 dark:bg-slate-800/80 border border-white/10 rounded-2xl py-6 pl-16 pr-6 text-3xl font-black text-emerald-400 focus:ring-4 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all tracking-tighter appearance-none no-spinner"
-                                                            value={formData.dpAmount}
-                                                            onChange={(e) => setFormData({ ...formData, dpAmount: e.target.value })}
-                                                            placeholder="0"
-                                                        />
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div className="h-px w-full bg-white/5 md:hidden"></div>
-                                        <div className="w-px h-16 bg-white/5 hidden md:block self-center"></div>
-
-                                        <div className="flex flex-col md:flex-row items-center justify-between gap-6 w-full">
-                                            <div className="hidden lg:block flex-1">
-                                                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest leading-relaxed italic max-w-xs">
-                                                    "Sistem menghitung estimasi berdasarkan alokasi suku cadang & biaya jasa teknisi."
-                                                </p>
-                                            </div>
-
-                                            <div className="text-center md:text-right min-w-[200px] relative z-10">
-                                                <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-2">Estimasi Total Tagihan</p>
-                                                <p className="text-5xl font-black text-white italic tracking-tighter flex items-center justify-center md:justify-end gap-2 drop-shadow-2xl">
-                                                    <span className="text-2xl not-italic text-blue-500 -mt-2">Rp</span>
-                                                    {((Number(formData.laborCost) || 0) + formData.spareparts.reduce((s, i) => s + (Number(i.subtotal) || 0), 0)).toLocaleString('id-ID')}
-                                                    <span className="text-[12px] not-italic text-slate-500 uppercase tracking-[0.05em] align-baseline">,-</span>
-                                                </p>
-                                                <div className="flex items-center justify-center md:justify-end gap-2 mt-4 text-[9px] font-bold text-slate-500 uppercase tracking-widest">
-                                                    <FiActivity className="text-blue-500 animate-pulse" /> Penyelesaian akhir berdasarkan penggunaan aktual
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </form>
+                    </div>
+                }
+            >
+                <form id="serviceForm" onSubmit={handleSaveService} className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    {/* Left: Client & Unit */}
+                    <div className="lg:col-span-5 space-y-4">
+                        <div className="p-3.5 bg-blue-50/60 dark:bg-blue-900/15 rounded-xl border border-blue-200/60 dark:border-blue-800/40 space-y-3">
+                            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-white">
+                                <FiUser className="text-blue-600" size={14} /> Identitas Pelanggan
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Database Pelanggan *</label>
+                                <select
+                                    required
+                                    className={inputClass}
+                                    value={formData.customerId}
+                                    onChange={(e) => {
+                                        const c = customers.find(x => x.id === e.target.value);
+                                        setFormData({ ...formData, customerId: e.target.value, customerName: c?.name || '', phone: c?.phone || '' });
+                                    }}
+                                >
+                                    <option value="">-- Pilih Pelanggan --</option>
+                                    {customers.map(c => <option key={c.id} value={c.id}>{c.name} {c.company ? `(${c.company})` : ''}</option>)}
+                                </select>
+                            </div>
+                            <div className="flex items-center gap-2 h-9 px-3 bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                                <FiPhone size={12} className="text-emerald-500" />
+                                <span>{formData.phone || 'Auto-fetched dari pelanggan'}</span>
+                            </div>
                         </div>
 
-                        <div className="p-4 sm:p-8 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/20 flex flex-col md:flex-row items-center justify-between gap-4 sm:gap-6 pb-24 sm:pb-8">
-                            <div className="flex gap-3 sm:gap-4 items-center p-3 sm:p-4 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-100 dark:border-slate-800 max-w-lg shadow-sm w-full md:w-auto">
-                                <div className="size-10 sm:size-12 flex-shrink-0 rounded-xl sm:rounded-2xl bg-blue-50 dark:bg-blue-900/10 flex items-center justify-center text-blue-600 border border-blue-50 dark:border-blue-900/30">
-                                    <FiInfo size={20} className="sm:w-6 sm:h-6" />
-                                </div>
-                                <p className="text-[9px] sm:text-[10px] font-bold text-slate-500 leading-relaxed uppercase tracking-wide italic">
-                                    "Pastikan diagnosis awal disetujui pelanggan sebelum masuk fase <span className="text-blue-600 font-black not-italic">[PENGERJAAN]</span>."
-                                </p>
+                        <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/70 dark:border-slate-800 space-y-3">
+                            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-white">
+                                <FiBox className="text-slate-500" size={14} /> Parameter Unit
                             </div>
-
-                            <div className="flex flex-col-reverse sm:flex-row gap-3 sm:gap-4 w-full md:w-auto mt-2 md:mt-0">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowForm(false)}
-                                    className="w-full sm:w-auto px-6 sm:px-10 py-4 sm:py-5 bg-white dark:bg-slate-900 text-slate-500 text-[11px] font-black uppercase tracking-widest rounded-2xl sm:rounded-[1.5rem] hover:bg-slate-100 dark:hover:bg-slate-800 transition-all border border-slate-200 dark:border-slate-700 active:scale-95 text-center"
-                                >
-                                    TUTUP / BATAL
-                                </button>
-                                <button
-                                    form="serviceForm"
-                                    type="submit"
-                                    className="w-full sm:w-auto md:flex-none px-8 sm:px-16 py-4 sm:py-5 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black uppercase tracking-[0.2em] rounded-2xl sm:rounded-[1.5rem] shadow-2xl shadow-blue-500/40 hover:shadow-blue-500/60 transition-all active:scale-95 flex items-center justify-center gap-2 sm:gap-3 group"
-                                >
-                                    <FiSave className="text-base sm:text-lg group-hover:bounce" />
-                                    OTORISASI & SIMPAN
-                                </button>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Nama Model / Tipe Mesin *</label>
+                                <input
+                                    required
+                                    type="text"
+                                    placeholder="Contoh: Kyocera TASKalfa 2554ci"
+                                    className={inputClass}
+                                    value={formData.machineInfo}
+                                    onChange={(e) => setFormData({ ...formData, machineInfo: e.target.value })}
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <div>
+                                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Serial Number</label>
+                                    <input
+                                        type="text"
+                                        className={inputClass}
+                                        placeholder="X-000-000"
+                                        value={formData.serialNo}
+                                        onChange={(e) => setFormData({ ...formData, serialNo: e.target.value })}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Kondisi Fisik</label>
+                                    <input
+                                        type="text"
+                                        className={inputClass}
+                                        placeholder="Lecet halus..."
+                                        value={formData.condition}
+                                        onChange={(e) => setFormData({ ...formData, condition: e.target.value })}
+                                    />
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
-            )}
-            {/* Pelunasan Modal */}
+
+                    {/* Right: Diagnosis, Spareparts, Biaya */}
+                    <div className="lg:col-span-7 space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {/* Diagnosis */}
+                            <div className="space-y-3">
+                                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-white">
+                                    <FiAlertCircle className="text-rose-500" size={14} /> Diagnosis & Penugasan
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Keluhan Kerusakan *</label>
+                                    <textarea
+                                        required
+                                        rows={2}
+                                        placeholder="Deskripsikan masalah mesin..."
+                                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none resize-none"
+                                        value={formData.complaint}
+                                        onChange={(e) => setFormData({ ...formData, complaint: e.target.value })}
+                                    />
+                                </div>
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    <div>
+                                        <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Teknisi *</label>
+                                        <select
+                                            required
+                                            className={inputClass}
+                                            value={formData.technicianId}
+                                            onChange={(e) => setFormData({ ...formData, technicianId: e.target.value })}
+                                        >
+                                            <option value="">-- Pilih --</option>
+                                            {technicians.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Prioritas</label>
+                                        <select
+                                            className={`${inputClass} text-blue-600 dark:text-blue-400 font-semibold`}
+                                            value={formData.priority}
+                                            onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
+                                        >
+                                            <option value="low">Standard</option>
+                                            <option value="normal">Normal</option>
+                                            <option value="urgent">Urgent / High</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Status Operasional</label>
+                                    <select
+                                        className={inputClass}
+                                        value={formData.status || 'approval'}
+                                        onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                                    >
+                                        <option value="approval">Menunggu Persetujuan (Tiket Baru)</option>
+                                        <option value="pengerjaan">Sedang Dikerjakan (Proses)</option>
+                                        <option value="selesai">Siap Diambil (Selesai)</option>
+                                        <option value="diambil">Sudah Diambil (Arsip)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            {/* Spareparts */}
+                            <div className="space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-white">
+                                        <FiSettings className="text-emerald-600" size={14} /> Suku Cadang
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={addSparepart}
+                                        className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 rounded-md hover:bg-emerald-600 hover:text-white text-[11px] font-semibold transition-colors flex items-center gap-1"
+                                    >
+                                        <FiPlus size={12} /> Tambah
+                                    </button>
+                                </div>
+                                <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
+                                    {formData.spareparts.map((part) => (
+                                        <div key={part.id} className="p-2.5 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700 space-y-2 relative">
+                                            <button
+                                                type="button"
+                                                onClick={() => removeSparepart(part.id)}
+                                                className="absolute top-2 right-2 p-1 text-slate-400 hover:text-rose-600"
+                                            >
+                                                <FiTrash2 size={12} />
+                                            </button>
+                                            <select
+                                                className="w-full h-8 px-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-[11px] font-semibold pr-7"
+                                                value={part.productId || ''}
+                                                onChange={(e) => {
+                                                    const p = products.find(prod => prod.id === e.target.value);
+                                                    if (p) {
+                                                        updateSparepart(part.id, 'productId', p.id);
+                                                        updateSparepart(part.id, 'name', p.name);
+                                                        updateSparepart(part.id, 'price', p.sellPrice);
+                                                    } else {
+                                                        updateSparepart(part.id, 'productId', '');
+                                                    }
+                                                }}
+                                            >
+                                                <option value="">-- Pilih Sparepart --</option>
+                                                {products.filter(p => !p.category_name || p.category_name.toLowerCase().includes('sparepart')).map(p => (
+                                                    <option key={p.id} value={p.id}>{p.name} (Stok: {p.stock})</option>
+                                                ))}
+                                            </select>
+                                            <input
+                                                type="text"
+                                                placeholder="Nama Komponen / Deskripsi"
+                                                className="w-full h-8 px-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-[11px] font-medium"
+                                                value={part.name}
+                                                onChange={(e) => updateSparepart(part.id, 'name', e.target.value)}
+                                            />
+                                            <div className="grid grid-cols-3 gap-2 items-center">
+                                                <input
+                                                    type="number"
+                                                    className="h-8 px-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-xs font-bold tabular-nums"
+                                                    value={part.qty}
+                                                    onChange={(e) => updateSparepart(part.id, 'qty', e.target.value)}
+                                                    placeholder="Qty"
+                                                />
+                                                <input
+                                                    type="number"
+                                                    className="h-8 px-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-xs font-bold tabular-nums"
+                                                    value={part.price}
+                                                    onChange={(e) => updateSparepart(part.id, 'price', e.target.value)}
+                                                    placeholder="Harga"
+                                                />
+                                                <div className="text-right text-[11px] font-bold text-slate-800 dark:text-white tabular-nums">
+                                                    {formatRupiah(part.subtotal || 0)}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    {formData.spareparts.length === 0 && (
+                                        <div className="py-6 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-xl text-[11px] text-slate-400">
+                                            Belum ada suku cadang ditambahkan
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Compact Financial Summary Strip */}
+                        <div className="p-3.5 bg-slate-900 dark:bg-slate-950 rounded-xl text-white grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                            <div>
+                                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Biaya Jasa (Rp)</label>
+                                <input
+                                    type="number"
+                                    className="w-full h-9 px-3 bg-white/10 border border-white/15 rounded-lg text-sm font-bold text-white tabular-nums focus:outline-none focus:border-blue-500"
+                                    value={formData.laborCost}
+                                    onChange={(e) => setFormData({ ...formData, laborCost: e.target.value })}
+                                    placeholder="0"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Uang Muka / DP (Rp)</label>
+                                <input
+                                    type="number"
+                                    className="w-full h-9 px-3 bg-white/10 border border-white/15 rounded-lg text-sm font-bold text-emerald-400 tabular-nums focus:outline-none focus:border-emerald-500"
+                                    value={formData.dpAmount}
+                                    onChange={(e) => setFormData({ ...formData, dpAmount: e.target.value })}
+                                    placeholder="0"
+                                />
+                            </div>
+                            <div className="text-left sm:text-right">
+                                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Estimasi Total Tagihan</p>
+                                <p className="text-lg font-extrabold text-blue-400 tabular-nums">
+                                    {formatRupiah((Number(formData.laborCost) || 0) + formData.spareparts.reduce((s, i) => s + (Number(i.subtotal) || 0), 0))}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </Modal>
+
             <PelunasanModal
                 isOpen={!!settleTask}
                 onClose={() => setSettleTask(null)}
@@ -895,13 +845,7 @@ export default function ServicePage({ onNavigate }) {
                 type="service"
                 onSuccess={() => {
                     loadData();
-                    Swal.fire({
-                        icon: 'success',
-                        title: 'Berhasil',
-                        text: 'Pelunasan servis berhasil diproses.',
-                        timer: 1500,
-                        showConfirmButton: false
-                    });
+                    Swal.fire({ icon: 'success', title: 'Berhasil', text: 'Pelunasan servis berhasil diproses.', timer: 1500, showConfirmButton: false });
                 }}
             />
         </div>

@@ -1,6 +1,5 @@
 const jwt = require('jsonwebtoken');
-const { getTenantPool, masterPool } = require('../config/database');
-const TenantManager = require('../utils/tenantManager');
+const { getTenantPool, masterPool, getActivePool, getConfigState } = require('../config/database');
 
 /**
  * verifyToken: Verifies the JWT and injects the tenant-specific database pool.
@@ -16,10 +15,10 @@ const verifyToken = async (req, res, next) => {
     try {
         const tokenString = token.startsWith('Bearer ') ? token.slice(7) : token;
         const verified = jwt.verify(tokenString, process.env.JWT_SECRET);
-        const { getActivePool } = require('../config/database');
         req.user = verified;
 
-        const isStandalone = (process.env.APP_MODE || '').trim() === 'standalone';
+        const { mode } = getConfigState();
+        const isStandalone = mode === 'standalone';
 
         // 1. Standalone Mode Logic
         if (isStandalone) {
@@ -31,6 +30,10 @@ const verifyToken = async (req, res, next) => {
 
         // 2. SaaS Mode Logic
         if (req.user.shopId) {
+            if (!masterPool) {
+                return res.status(500).json({ message: 'Master database pool tidak tersedia.' });
+            }
+
             const [shops] = await masterPool.query(
                 'SELECT db_name, subscription_status FROM shops WHERE id = ?',
                 [req.user.shopId]

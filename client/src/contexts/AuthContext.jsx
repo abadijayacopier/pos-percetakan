@@ -1,20 +1,18 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import api from '../services/api';
 
 const AuthContext = createContext(null);
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);
 
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(() => {
-        // Load initial state from localStorage synchronously
         try {
             const saved = localStorage.getItem('pos_session');
             if (saved) {
                 const session = JSON.parse(saved);
                 if (session && session.token) {
-                    console.log('AuthContext: Initial state - user found');
-                    // Ensure sessionStartTime exists for legacy sessions
                     if (!session.sessionStartTime) {
                         session.sessionStartTime = Date.now();
                         localStorage.setItem('pos_session', JSON.stringify(session));
@@ -25,43 +23,50 @@ export const AuthProvider = ({ children }) => {
         } catch (e) {
             console.error('AuthContext: Error reading initial state:', e);
         }
-        console.log('AuthContext: Initial state - no user');
         return null;
     });
 
-    const [loading, setLoading] = useState(false); // Set to false since we load synchronously
+    const [loading] = useState(false);
 
     const logout = useCallback(() => {
-        console.log('AuthContext: Logging out...');
         setUser(null);
-        localStorage.removeItem('pos_session');
+        try {
+            localStorage.removeItem('pos_session');
+            localStorage.removeItem('token');
+        } catch {
+            /* abaikan error storage */
+        }
     }, []);
 
+    useEffect(() => {
+        const handleAuthExpired = () => {
+            logout();
+        };
+        window.addEventListener('pos:auth-expired', handleAuthExpired);
+        return () => window.removeEventListener('pos:auth-expired', handleAuthExpired);
+    }, [logout]);
+
     const login = useCallback(async (username, password, shopId) => {
-        console.log('AuthContext: Login attempt for:', username, 'Shop:', shopId);
         try {
             const response = await api.post('/auth/login', { username, password, shopId });
             const { token, user: userData } = response.data;
 
             const session = { ...userData, token, sessionStartTime: Date.now() };
-            console.log('AuthContext: Login success, saving session');
-
             setUser(session);
             localStorage.setItem('pos_session', JSON.stringify(session));
             if (shopId) localStorage.setItem('last_shop_id', shopId);
 
-            return { success: true };
+            return { success: true, user: session };
         } catch (error) {
             console.error('AuthContext: Login failed:', error);
             return {
                 success: false,
-                message: error.response?.data?.message || 'Koneksi ke server gagal!'
+                message: error.response?.data?.message || 'Koneksi ke server gagal!',
             };
         }
     }, []);
 
     const superAdminLogin = useCallback(async (username, password) => {
-        console.log('AuthContext: Super Admin Login attempt');
         try {
             const response = await api.post('/super-auth/login', { username, password });
             const { token, admin } = response.data;
@@ -71,18 +76,18 @@ export const AuthProvider = ({ children }) => {
                 token,
                 isPlatformAdmin: true,
                 role: 'SUPERADMIN',
-                sessionStartTime: Date.now()
+                sessionStartTime: Date.now(),
             };
 
             setUser(session);
             localStorage.setItem('pos_session', JSON.stringify(session));
 
-            return { success: true };
+            return { success: true, user: session };
         } catch (error) {
             console.error('AuthContext: Super Admin Login failed:', error);
             return {
                 success: false,
-                message: error.response?.data?.message || 'Login Super Admin gagal!'
+                message: error.response?.data?.message || 'Login Super Admin gagal!',
             };
         }
     }, []);
@@ -92,13 +97,19 @@ export const AuthProvider = ({ children }) => {
         if (user.isPlatformAdmin) return true;
         const userRole = user.role ? String(user.role).toLowerCase() : '';
         if (userRole === 'admin' || userRole === 'pemilik') return true;
-        return requiredRoles.includes(userRole);
+        if (!Array.isArray(requiredRoles) || requiredRoles.length === 0) return true;
+        return requiredRoles.map((r) => String(r).toLowerCase()).includes(userRole);
     }, [user]);
 
     const updateUser = useCallback((userData) => {
-        setUser(prev => {
+        setUser((prev) => {
+            if (!prev) return prev;
             const updated = { ...prev, ...userData };
-            localStorage.setItem('pos_session', JSON.stringify(updated));
+            try {
+                localStorage.setItem('pos_session', JSON.stringify(updated));
+            } catch {
+                /* abaikan error storage */
+            }
             return updated;
         });
     }, []);

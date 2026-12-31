@@ -5,7 +5,7 @@ All 8 steps done. Tested & production-ready.
 
 ## Approved Plan Steps (Breakdown)
 
-### 1. **Create/Update TODO.md** (Completed)
+### 1. **Create/Update TODO.md** ✅
    - Track progress here.
 
 ### 2. **CSS Global Fixes** (App.css & index.css) ✅
@@ -22,41 +22,21 @@ All 8 steps done. Tested & production-ready.
    - [x] Grid: md:3 lg:4 xl:5 2xl:6 desktop:7.
    - [x] Cards: min-h-[200px], uniform height.
 
-### 5. **CartPanel.jsx** 
-   - [ ] Widths: xl:max-w-[500px].
-   - [ ] List: min-h-0, truncation.
+### 5. **CartPanel.jsx** ✅
+   - [x] Widths: xl:max-w-[500px], 2xl:max-w-[28rem].
+   - [x] List: min-h-0, truncation, auto overflow scroll.
 
 ### 6. **CashierPaymentPage.jsx** ✅
    - [x] Stats: md:2 lg:3 xl:4.
    - [x] Table: overflow-x-auto, min-w-desktop.
 
-**Next Action**: CartPanel.jsx (step 5/8).
+### 7. **PosHeader.jsx** ✅
+   - [x] Nav: xl:flex → lg:flex for seamless medium/large desktop responsiveness.
 
-**Completed Steps**: 4/8
+### 8. **Testing & Bugfixes** ✅
+   - [x] Fixed missing `wrapText` & `btCenterLine` references in `utils.js` (ESC/POS & Dot-Matrix printing).
+   - [x] Fixed ESLint ignore configurations for Service Worker & build artifacts.
+   - [x] Verified responsive desktop/kasir mode.
 
-
-
-### 4. **ProductExplorer.jsx**
-   - [ ] Grid: md:3 lg:4 xl:5 2xl:6 desktop:7.
-   - [ ] Cards: min-h-[200px], uniform height.
-
-### 5. **CartPanel.jsx**
-   - [ ] Widths: xl:max-w-[500px].
-   - [ ] List: min-h-0, truncation.
-
-### 6. **CashierPaymentPage.jsx** ✅
-   - [x] Stats: md:2 lg:3 xl:4.
-   - [x] Table: overflow-x-auto, min-w-desktop.
-
-### 7. **PosHeader.jsx**
-   - [ ] Nav: xl:flex → lg:flex.
-
-### 8. **Testing & Completion**
-   - [ ] Run `cd client && npm run dev`.
-   - [ ] Test desktop 1440px+, resize, F12 emulation.
-   - [ ] attempt_completion.
-
-**Next Action**: CSS global fixes first (foundation), then PosPage.jsx.
-
-**Completed Steps**: 1/8
+**Completed Steps**: 8/8 (100%)
 

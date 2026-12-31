@@ -1,15 +1,12 @@
 import { useState, useCallback, useEffect } from 'react';
 import api from '../services/api';
-import { motion, AnimatePresence } from 'framer-motion';
 import { FiCheck, FiX, FiSave, FiPrinter, FiPlus, FiArrowLeft, FiBox, FiLayers, FiTag, FiDollarSign, FiPercent, FiMapPin, FiTruck, FiChevronRight, FiAlertCircle } from 'react-icons/fi';
 
 import Modal from '../components/Modal';
+import { formatRupiah as fmt } from '../utils';
 
 const Toast = ({ msg, type, onClose }) => (
-    <motion.div
-        initial={{ opacity: 0, y: 50, scale: 0.9 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}
+    <div
         className={`fixed bottom-8 right-8 z-[9999] flex items-center gap-3 px-6 py-4 rounded-2xl shadow-2xl backdrop-blur-xl border ${type === 'error' ? 'bg-rose-500/90 border-rose-400 text-white' :
             type === 'warn' ? 'bg-amber-500/90 border-amber-400 text-white' :
                 'bg-emerald-600/90 border-emerald-400 text-white'
@@ -22,10 +19,8 @@ const Toast = ({ msg, type, onClose }) => (
         <button onClick={onClose} className="ml-2 p-1 hover:bg-white/20 rounded-lg transition-colors">
             <FiX />
         </button>
-    </motion.div>
+    </div>
 );
-
-const fmt = (v) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(v || 0);
 
 export default function MaterialFormPage({ onNavigate, pageState, material, storeSettings }) {
     const initial = material || pageState?.material || null;
@@ -54,7 +49,8 @@ export default function MaterialFormPage({ onNavigate, pageState, material, stor
 
     const handlePrintLabel = () => {
         if (!form.nama_bahan || !form.barcode) {
-            alert('Lengkapi nama bahan dan barcode/SKU terlebih dahulu!');
+            setToastMsg({ msg: 'Lengkapi nama bahan dan barcode/SKU terlebih dahulu!', type: 'warn' });
+            setTimeout(() => setToastMsg(null), 4000);
             return;
         }
 
@@ -222,377 +218,299 @@ export default function MaterialFormPage({ onNavigate, pageState, material, stor
     };
 
     return (
-        <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-[#0b0f1a] font-display">
-            <AnimatePresence>
-                {toastMsg && <Toast {...toastMsg} onClose={() => setToastMsg(null)} />}
-            </AnimatePresence>
-
-            {/* ── Navigation Header ── */}
-            <div className="px-8 py-6 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                    <button
-                        onClick={() => onNavigate('stok-bahan')}
-                        className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-primary transition-all active:scale-90"
-                    >
-                        <FiArrowLeft size={18} />
-                    </button>
-                    <div className="flex items-center gap-2 overflow-hidden">
-                        <span className="text-xs font-bold text-slate-400 uppercase tracking-widest hidden sm:block">Inventaris</span>
-                        <FiChevronRight className="text-slate-300 hidden sm:block" />
-                        <h1 className="text-lg font-black dark:text-white truncate">
-                            {initial ? `Edit: ${initial.nama_bahan}` : 'Pendaftaran Bahan Baru'}
-                        </h1>
-                    </div>
+        <div className="p-3 sm:p-5 space-y-4 max-w-5xl mx-auto">
+            {toastMsg && (
+                <div className={`fixed bottom-5 right-5 z-[9999] px-4 py-2.5 rounded-lg font-semibold shadow-lg flex items-center gap-2 text-white text-xs ${toastMsg.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'}`}>
+                    <span>{toastMsg.msg}</span>
+                    <button onClick={() => setToastMsg(null)} className="p-0.5 hover:bg-white/20 rounded"><FiX size={13} /></button>
                 </div>
+            )}
 
-                <div className="flex items-center gap-3">
+            <div className="bg-white dark:bg-[#111c2e] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                     <button
                         type="button"
                         onClick={() => onNavigate('stok-bahan')}
-                        className="px-5 py-2.5 rounded-xl text-slate-400 font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        className="size-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-blue-600 flex items-center justify-center shrink-0"
+                    >
+                        <FiArrowLeft size={15} />
+                    </button>
+                    <div className="min-w-0">
+                        <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                            {initial ? `Edit Bahan: ${initial.nama_bahan}` : 'Tambah Bahan Baru'}
+                        </h1>
+                        <p className="text-[11px] text-slate-400">Inventaris &amp; Penetapan Harga Bahan Cetak</p>
+                    </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                    <button
+                        type="button"
+                        onClick={() => onNavigate('stok-bahan')}
+                        className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                         Batal
                     </button>
                     <button
+                        type="button"
                         onClick={handleSubmit}
                         disabled={saving}
-                        className="px-6 py-2.5 rounded-xl bg-primary text-white font-bold shadow-lg shadow-primary/30 flex items-center gap-2 hover:bg-primary/90 transition-all active:scale-95 disabled:opacity-50"
+                        className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
                     >
-                        {saving ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, ease: 'linear' }}><FiSave /></motion.div> : <FiSave />}
-                        {saving ? 'Menyimpan...' : 'Simpan Data'}
+                        <FiSave size={14} /> {saving ? 'Menyimpan...' : 'Simpan Data'}
                     </button>
                 </div>
             </div>
 
-            <main className="flex-1 overflow-y-auto px-8 py-10 custom-scrollbar">
-                <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+                <div className="lg:col-span-2 space-y-4">
+                    <section className="p-4 bg-white dark:bg-[#111c2e] rounded-xl border border-slate-200/90 dark:border-slate-800 space-y-3">
+                        <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                            <FiBox size={15} className="text-blue-600" />
+                            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-white">Identitas Bahan</h2>
+                        </div>
 
-                    {/* Left Column: Form Sections */}
-                    <div className="lg:col-span-2 space-y-8">
-                        {/* Section 1: Identitas Utama */}
-                        <motion.section
-                            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-                            className="p-8 bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-xl shadow-slate-200/50 dark:shadow-none relative overflow-hidden"
-                        >
-                            <div className="absolute top-0 right-0 p-8 text-primary/5 dark:text-primary/10">
-                                <FiPlus size={120} />
+                        <div className="space-y-1">
+                            <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">Nama Bahan *</label>
+                            <input
+                                type="text"
+                                value={form.nama_bahan}
+                                onChange={e => set('nama_bahan', e.target.value)}
+                                className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-blue-500 outline-none text-xs font-semibold dark:text-white"
+                                placeholder="Contoh: Art Paper 260gr High Gloss"
+                            />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">Kategori</label>
+                                <select
+                                    value={form.kategori}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        if (val === 'NEW') {
+                                            setPromptModal({ isOpen: true, type: 'kategori', title: 'Tambah Kategori Baru', value: '' });
+                                            set('kategori', '');
+                                        } else {
+                                            set('kategori', val);
+                                        }
+                                    }}
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-blue-500 outline-none text-xs font-semibold dark:text-white"
+                                >
+                                    <option value="">Pilih Kategori</option>
+                                    {kategoriOptions.map(opt => (
+                                        <option key={opt} value={opt}>{opt.toUpperCase()}</option>
+                                    ))}
+                                    <option value="NEW" className="font-bold text-blue-600">+ Tambah Baru</option>
+                                </select>
                             </div>
-
-                            <div className="flex items-center gap-3 mb-8">
-                                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
-                                    <FiBox size={18} />
-                                </div>
-                                <div>
-                                    <h2 className="font-black text-slate-800 dark:text-white leading-tight underline decoration-primary/30 decoration-4 underline-offset-4">Identitas Bahan</h2>
-                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Basic Product Information</p>
-                                </div>
+                            <div className="space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">Satuan Dasar</label>
+                                <select
+                                    value={form.satuan}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        if (val === 'NEW') {
+                                            setPromptModal({ isOpen: true, type: 'satuan', title: 'Tambah Satuan Baru', value: '' });
+                                            set('satuan', '');
+                                        } else {
+                                            set('satuan', val);
+                                        }
+                                    }}
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-blue-500 outline-none text-xs font-semibold dark:text-white"
+                                >
+                                    <option value="">Pilih Satuan</option>
+                                    {satuanOptions.map(opt => (
+                                        <option key={opt} value={opt}>{opt.toUpperCase()}</option>
+                                    ))}
+                                    <option value="NEW" className="font-bold text-blue-600">+ Tambah Baru</option>
+                                </select>
                             </div>
+                        </div>
+                    </section>
 
-                            <div className="space-y-6">
-                                <div>
-                                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2 px-1">Nama Deskriptif Bahan</label>
-                                    <input
-                                        type="text"
-                                        value={form.nama_bahan}
-                                        onChange={e => set('nama_bahan', e.target.value)}
-                                        className="w-full px-5 py-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border-2 border-transparent focus:border-primary/50 focus:bg-white dark:focus:bg-slate-800 transition-all outline-none font-bold dark:text-white"
-                                        placeholder="Contoh: Art Paper 260gr High Gloss"
-                                    />
-                                </div>
+                    <section className="p-4 bg-white dark:bg-[#111c2e] rounded-xl border border-slate-200/90 dark:border-slate-800 space-y-3">
+                        <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                            <FiMapPin size={15} className="text-amber-600" />
+                            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-white">Stok &amp; Penempatan</h2>
+                        </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                    <div className="space-y-2">
-                                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Kategori</label>
-                                        <div className="relative">
-                                            <FiLayers className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" />
-                                            <select
-                                                value={form.kategori}
-                                                onChange={(e) => {
-                                                    const val = e.target.value;
-                                                    if (val === 'NEW') {
-                                                        setPromptModal({ isOpen: true, type: 'kategori', title: 'Tambah Kategori Baru', value: '' });
-                                                        set('kategori', '');
-                                                    } else {
-                                                        set('kategori', val);
-                                                    }
-                                                }}
-                                                className="w-full pl-11 pr-4 py-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border-2 border-transparent focus:border-primary/50 outline-none font-bold dark:text-white appearance-none"
-                                            >
-                                                <option value="">Pilih Kategori</option>
-                                                {kategoriOptions.map(opt => (
-                                                    <option key={opt} value={opt}>{opt.toUpperCase()}</option>
-                                                ))}
-                                                <option value="NEW" className="font-bold text-primary">+ Tambah Baru</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                    <div className="space-y-2">
-                                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Satuan Dasar</label>
-                                        <div className="relative">
-                                            <FiTag className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" />
-                                            <select
-                                                value={form.satuan}
-                                                onChange={(e) => {
-                                                    const val = e.target.value;
-                                                    if (val === 'NEW') {
-                                                        setPromptModal({ isOpen: true, type: 'satuan', title: 'Tambah Satuan Baru', value: '' });
-                                                        set('satuan', '');
-                                                    } else {
-                                                        set('satuan', val);
-                                                    }
-                                                }}
-                                                className="w-full pl-11 pr-4 py-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border-2 border-transparent focus:border-primary/50 outline-none font-bold dark:text-white appearance-none"
-                                            >
-                                                <option value="">Pilih Satuan</option>
-                                                {satuanOptions.map(opt => (
-                                                    <option key={opt} value={opt}>{opt.toUpperCase()}</option>
-                                                ))}
-                                                <option value="NEW" className="font-bold text-primary">+ Tambah Baru</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">Stok Awal Saat Ini</label>
+                                <input
+                                    type="number"
+                                    value={form.stok_saat_ini}
+                                    onChange={e => set('stok_saat_ini', e.target.value)}
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-amber-500 outline-none text-xs font-semibold dark:text-white"
+                                    placeholder="0"
+                                />
                             </div>
-                        </motion.section>
-
-                        {/* Section 2: Stok & Lokasi */}
-                        <motion.section
-                            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
-                            className="p-8 bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-xl shadow-slate-200/50 dark:shadow-none"
-                        >
-                            <div className="flex items-center gap-3 mb-8">
-                                <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/10 flex items-center justify-center text-amber-600">
-                                    <FiMapPin size={18} />
-                                </div>
-                                <div>
-                                    <h2 className="font-black text-slate-800 dark:text-white leading-tight underline decoration-amber-400/30 decoration-4 underline-offset-4">Stok & Penempatan</h2>
-                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Inventory Levels & Warehouse</p>
-                                </div>
+                            <div className="space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">Stok Minimum (Warning)</label>
+                                <input
+                                    type="number"
+                                    value={form.stok_minimum}
+                                    onChange={e => set('stok_minimum', e.target.value)}
+                                    className="w-full h-9 px-3 rounded-lg bg-rose-50/40 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 focus:border-rose-500 outline-none text-xs font-semibold dark:text-white"
+                                    placeholder="5"
+                                />
                             </div>
+                            <div className="sm:col-span-2 space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">Lokasi Penyimpanan / Rak</label>
+                                <input
+                                    type="text"
+                                    value={form.lokasi_rak}
+                                    onChange={e => set('lokasi_rak', e.target.value)}
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-amber-500 outline-none text-xs font-semibold dark:text-white"
+                                    placeholder="Contoh: Lantai 2, Rak Kertas B-1"
+                                />
+                            </div>
+                        </div>
+                    </section>
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
-                                <div className="space-y-2">
-                                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Stok Awal Saat Ini</label>
+                    <section className="p-4 bg-white dark:bg-[#111c2e] rounded-xl border border-slate-200/90 dark:border-slate-800 space-y-3">
+                        <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                            <FiDollarSign size={15} className="text-emerald-600" />
+                            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-white">Finansial &amp; Pricing</h2>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">Harga Modal</label>
+                                <div className="relative">
+                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
                                     <input
                                         type="number"
-                                        value={form.stok_saat_ini}
-                                        onChange={e => set('stok_saat_ini', e.target.value)}
-                                        className="w-full px-5 py-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border-2 border-transparent focus:border-amber-400/50 focus:bg-white dark:focus:bg-slate-800 transition-all outline-none font-bold dark:text-white"
+                                        value={form.harga_modal}
+                                        onChange={handleHargaModalChange}
+                                        className="w-full h-9 pl-9 pr-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 font-bold text-xs dark:text-white outline-none"
                                         placeholder="0"
                                     />
                                 </div>
-                                <div className="space-y-2">
-                                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Ambang Batas Minimum (Warning)</label>
+                            </div>
+                            <div className="space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">Margin Profit (%)</label>
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    value={form.margin_persen}
+                                    onChange={handleMarginChange}
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 font-bold text-xs dark:text-white outline-none"
+                                    placeholder="50"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <label className="block text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Harga Jual Retail</label>
+                                <div className="relative">
+                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-500">Rp</span>
                                     <input
                                         type="number"
-                                        value={form.stok_minimum}
-                                        onChange={e => set('stok_minimum', e.target.value)}
-                                        className="w-full px-5 py-4 rounded-2xl bg-rose-50/30 dark:bg-rose-500/[0.03] border-2 border-rose-100/50 dark:border-rose-500/10 focus:border-rose-400/50 outline-none font-bold dark:text-white"
-                                        placeholder="5"
+                                        value={form.harga_jual}
+                                        onChange={handleHargaJualChange}
+                                        className="w-full h-9 pl-9 pr-3 rounded-lg bg-emerald-50/50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 focus:border-emerald-500 font-bold text-xs dark:text-white outline-none"
+                                        placeholder="0"
                                     />
-                                    <p className="px-1 text-[9px] font-bold text-rose-400 uppercase italic">* Sistem akan mendeteksi sebagai 'Menipis' jika dibawah angka ini.</p>
-                                </div>
-                                <div className="md:col-span-2 space-y-2">
-                                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Lokasi Penyimpanan / Rak</label>
-                                    <div className="relative">
-                                        <FiMapPin className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" />
-                                        <input
-                                            type="text"
-                                            value={form.lokasi_rak}
-                                            onChange={e => set('lokasi_rak', e.target.value)}
-                                            className="w-full pl-11 pr-4 py-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border-2 border-transparent focus:border-amber-400/50 outline-none font-bold dark:text-white"
-                                            placeholder="Contoh: Lantai 2, Rak Kertas B-1"
-                                        />
-                                    </div>
                                 </div>
                             </div>
-                        </motion.section>
-
-                        {/* Section 3: Keuangan */}
-                        <motion.section
-                            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
-                            className="p-8 bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-xl shadow-slate-200/50 dark:shadow-none"
-                        >
-                            <div className="flex items-center gap-3 mb-8">
-                                <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/10 flex items-center justify-center text-emerald-600">
-                                    <FiDollarSign size={18} />
-                                </div>
-                                <div>
-                                    <h2 className="font-black text-slate-800 dark:text-white leading-tight underline decoration-emerald-400/30 decoration-4 underline-offset-4">Finansial & Pricing</h2>
-                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Cost, Profit, and Suppliers</p>
-                                </div>
+                            <div className="sm:col-span-3 space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">Partner Supplier / Pemasok</label>
+                                <select
+                                    value={form.supplier_id}
+                                    onChange={e => {
+                                        const val = e.target.value;
+                                        if (val === 'NEW') {
+                                            setPromptModal({ isOpen: true, type: 'supplier', title: 'Tambah Pemasok Baru', value: '' });
+                                            set('supplier_id', '');
+                                        } else {
+                                            set('supplier_id', val);
+                                        }
+                                    }}
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 outline-none text-xs font-semibold dark:text-white"
+                                >
+                                    <option value="">Pilih Pemasok Utama</option>
+                                    {suppliers.map(s => (
+                                        <option key={s.id} value={s.id}>{s.name}</option>
+                                    ))}
+                                    <option value="NEW" className="font-bold text-emerald-600">+ Tambah Pemasok Baru</option>
+                                </select>
                             </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                <div className="space-y-2">
-                                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Harga Modal (Avg)</label>
-                                    <div className="relative">
-                                        <div className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-black text-slate-400">Rp</div>
-                                        <input
-                                            type="number"
-                                            value={form.harga_modal}
-                                            onChange={handleHargaModalChange}
-                                            className="w-full pl-12 pr-4 py-4 rounded-2xl bg-slate-100/50 dark:bg-slate-800/50 border-2 border-transparent focus:border-emerald-400/50 font-black dark:text-white focus:bg-white outline-none"
-                                            placeholder="0"
-                                        />
-                                    </div>
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Margin Profit</label>
-                                    <div className="relative">
-                                        <FiPercent className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300" />
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            value={form.margin_persen}
-                                            onChange={handleMarginChange}
-                                            className="w-full px-5 py-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-500/[0.05] border-2 border-emerald-100/50 dark:border-emerald-500/10 focus:border-emerald-400/50 font-black dark:text-white outline-none"
-                                            placeholder="50"
-                                        />
-                                    </div>
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="block text-[10px] font-black uppercase tracking-widest px-1 text-emerald-600 dark:text-emerald-400">Harga Jual Retail</label>
-                                    <div className="relative">
-                                        <div className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-black text-emerald-400">Rp</div>
-                                        <input
-                                            type="number"
-                                            value={form.harga_jual}
-                                            onChange={handleHargaJualChange}
-                                            className="w-full pl-12 pr-4 py-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-500/[0.08] border-2 border-emerald-100/50 dark:border-emerald-500/20 focus:border-emerald-400/50 font-black dark:text-white outline-none"
-                                            placeholder="0"
-                                        />
-                                    </div>
-                                </div>
-                                <div className="md:col-span-3 space-y-2 mt-2">
-                                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Partner Supplier / Pemasok</label>
-                                    <div className="relative">
-                                        <FiTruck className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" />
-                                        <select
-                                            value={form.supplier_id}
-                                            onChange={e => {
-                                                const val = e.target.value;
-                                                if (val === 'NEW') {
-                                                    setPromptModal({ isOpen: true, type: 'supplier', title: 'Tambah Pemasok Baru', value: '' });
-                                                    set('supplier_id', '');
-                                                } else {
-                                                    set('supplier_id', val);
-                                                }
-                                            }}
-                                            className="w-full pl-11 pr-4 py-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border-2 border-transparent focus:border-emerald-400/50 outline-none font-bold dark:text-white appearance-none"
-                                        >
-                                            <option value="">Pilih Pemasok Utama</option>
-                                            {suppliers.map(s => (
-                                                <option key={s.id} value={s.id}>{s.name}</option>
-                                            ))}
-                                            <option value="NEW" className="font-bold text-emerald-600">+ Tambah Pemasok Baru</option>
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-                        </motion.section>
-                    </div>
-
-                    {/* Right Column: Preview & Barcode */}
-                    <div className="space-y-8">
-                        {/* Barcode Widget */}
-                        <motion.section
-                            initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.3 }}
-                            className="bg-slate-900 rounded-[2.5rem] p-8 text-white relative overflow-hidden group shadow-2xl shadow-blue-500/20"
-                        >
-                            <div className="absolute -top-10 -right-10 w-40 h-40 bg-primary/20 rounded-full blur-3xl group-hover:bg-primary/30 transition-all duration-700" />
-
-                            <div className="relative z-10 flex flex-col items-center text-center">
-                                <div className="flex items-center justify-between w-full mb-8">
-                                    <span className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">Auto SKU</span>
-                                    <div
-                                        onClick={() => set('autoBarcode', !form.autoBarcode)}
-                                        className={`w-12 h-6 rounded-full relative cursor-pointer transition-all ${form.autoBarcode ? 'bg-primary' : 'bg-slate-700'}`}
-                                    >
-                                        <motion.div
-                                            animate={{ x: form.autoBarcode ? 26 : 4 }}
-                                            className="w-4 h-4 bg-white rounded-full absolute top-1 shadow-sm"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="bg-white p-6 rounded-2xl w-full mb-6">
-                                    <div className="flex flex-col items-center gap-1">
-                                        <div className="w-full h-12 flex gap-0.5 items-end overflow-hidden px-2">
-                                            {Array.from({ length: 40 }).map((_, i) => (
-                                                <div
-                                                    key={i}
-                                                    className={`h-full ${i % 3 === 0 ? 'bg-slate-800' : i % 7 === 1 ? 'bg-transparent' : 'bg-slate-600'} ${[0, 5, 12, 18, 25, 32].includes(i) ? 'flex-1' : 'w-[1px]'}`}
-                                                ></div>
-                                            ))}
-                                        </div>
-                                        <span className="text-xs font-mono font-black tracking-[0.3em] text-slate-800 mt-2">{form.barcode || 'SKU-NONE'}</span>
-                                    </div>
-                                </div>
-
-                                <div className="w-full space-y-4">
-                                    <input
-                                        type="text"
-                                        readOnly={form.autoBarcode}
-                                        value={form.barcode}
-                                        onChange={e => set('barcode', e.target.value)}
-                                        className={`w-full px-4 py-3 rounded-xl text-center font-black text-sm tracking-widest ${form.autoBarcode ? 'bg-slate-800/50 text-slate-500' : 'bg-slate-800 text-white border border-slate-700'} outline-none transition-all placeholder:text-slate-600`}
-                                        placeholder="INPUT SKU MANUAL"
-                                    />
-                                    <button 
-                                        type="button"
-                                        onClick={handlePrintLabel}
-                                        className="w-full flex items-center justify-center gap-2 py-3 bg-white/10 hover:bg-white/20 rounded-xl font-bold text-xs transition-colors"
-                                    >
-                                        <FiPrinter /> Cetak Label Barcode
-                                    </button>
-                                </div>
-                            </div>
-                        </motion.section>
-
-                        {/* Value Preview Card */}
-                        <motion.section
-                            initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.4 }}
-                            className="p-8 bg-gradient-to-br from-primary to-blue-700 rounded-[2.5rem] text-white shadow-xl shadow-primary/30"
-                        >
-                            <h3 className="text-xs font-black uppercase tracking-widest opacity-60 mb-6">Kartu Ringkasan</h3>
-
-                            <div className="space-y-6">
-                                <div>
-                                    <p className="text-[10px] font-bold uppercase opacity-50 mb-1">Estimasi Margin</p>
-                                    <div className="flex items-end gap-2">
-                                        <span className="text-4xl font-black">{form.margin_persen || '0'}%</span>
-                                        <span className="text-xs font-bold bg-white/20 px-2 py-0.5 rounded-md mb-1.5 leading-none">Net</span>
-                                    </div>
-                                </div>
-
-                                <div className="pt-6 border-t border-white/10 flex justify-between items-center">
-                                    <div>
-                                        <p className="text-[10px] font-bold uppercase opacity-50 mb-1">Harga Jual</p>
-                                        <p className="text-xl font-black">{fmt(form.harga_jual)}</p>
-                                    </div>
-                                    <div className="text-right">
-                                        <p className="text-[10px] font-bold uppercase opacity-50 mb-1">Profit/Unit</p>
-                                        <p className="text-xl font-black text-emerald-300">
-                                            +{fmt((parseFloat(form.harga_jual) || 0) - (parseFloat(form.harga_modal) || 0))}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-                        </motion.section>
-                    </div>
+                        </div>
+                    </section>
                 </div>
-            </main>
 
-            {/* Prompt Modal */}
+                <div className="space-y-4">
+                    <section className="bg-white dark:bg-slate-900 rounded-xl p-4 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-800 space-y-3 shadow-xs">
+                        <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Auto SKU</span>
+                            <button
+                                type="button"
+                                onClick={() => set('autoBarcode', !form.autoBarcode)}
+                                className={`w-10 h-5 rounded-full relative transition-colors ${form.autoBarcode ? 'bg-blue-600' : 'bg-slate-200 dark:bg-slate-700'}`}
+                            >
+                                <span className={`block size-3.5 bg-white rounded-full absolute top-0.5 transition-all ${form.autoBarcode ? 'left-5.5' : 'left-1'}`} />
+                            </button>
+                        </div>
+
+                        <div className="bg-slate-50 dark:bg-slate-950 p-3.5 rounded-lg text-center border border-slate-100 dark:border-slate-800">
+                            <div className="w-full h-9 flex gap-0.5 items-end overflow-hidden px-2">
+                                {Array.from({ length: 40 }).map((_, i) => (
+                                    <div
+                                        key={i}
+                                        className={`h-full ${i % 3 === 0 ? 'bg-slate-800' : i % 7 === 1 ? 'bg-transparent' : 'bg-slate-600'} ${[0, 5, 12, 18, 25, 32].includes(i) ? 'flex-1' : 'w-[1px]'}`}
+                                    />
+                                ))}
+                            </div>
+                            <span className="text-xs font-bold tracking-widest text-slate-800 mt-1.5 block tabular-nums">{form.barcode || 'SKU-NONE'}</span>
+                        </div>
+
+                        <input
+                            type="text"
+                            readOnly={form.autoBarcode}
+                            value={form.barcode}
+                            onChange={e => set('barcode', e.target.value)}
+                            className={`w-full h-9 px-3 rounded-lg text-center font-bold text-xs tracking-wider ${form.autoBarcode ? 'bg-slate-800/60 text-slate-400' : 'bg-slate-800 text-white border border-slate-700'} outline-none`}
+                            placeholder="INPUT SKU MANUAL"
+                        />
+                        <button
+                            type="button"
+                            onClick={handlePrintLabel}
+                            className="w-full h-9 flex items-center justify-center gap-1.5 bg-white/10 hover:bg-white/20 rounded-lg font-bold text-xs transition-colors"
+                        >
+                            <FiPrinter size={14} /> Cetak Label Barcode
+                        </button>
+                    </section>
+
+                    <section className="p-4 bg-blue-600 rounded-xl text-white space-y-3">
+                        <h3 className="text-[11px] font-bold uppercase tracking-wider opacity-80">Kartu Ringkasan</h3>
+                        <div>
+                            <p className="text-[10px] uppercase opacity-75">Estimasi Margin</p>
+                            <span className="text-3xl font-bold tabular-nums">{form.margin_persen || '0'}%</span>
+                        </div>
+                        <div className="pt-3 border-t border-white/15 flex justify-between items-center text-xs">
+                            <div>
+                                <p className="text-[10px] uppercase opacity-75">Harga Jual</p>
+                                <p className="text-base font-bold tabular-nums">{fmt(form.harga_jual)}</p>
+                            </div>
+                            <div className="text-right">
+                                <p className="text-[10px] uppercase opacity-75">Profit/Unit</p>
+                                <p className="text-base font-bold text-emerald-200 tabular-nums">
+                                    +{fmt((parseFloat(form.harga_jual) || 0) - (parseFloat(form.harga_modal) || 0))}
+                                </p>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
             <Modal
                 isOpen={promptModal.isOpen}
                 onClose={() => setPromptModal({ ...promptModal, isOpen: false })}
                 title={promptModal.title}
                 footer={
-                    <div className="flex justify-end gap-3 w-full border-t border-slate-100 dark:border-slate-800/60 pt-4 mt-2">
-                        <button className="px-5 py-3 rounded-2xl font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all hover:scale-105 active:scale-95" onClick={() => setPromptModal({ ...promptModal, isOpen: false })}>Batal</button>
-                        <button id="save-prompt-btn" className="px-6 py-3 rounded-2xl font-black bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xl shadow-blue-500/20 hover:shadow-blue-500/40 hover:scale-105 active:scale-95 transition-all flex items-center gap-2" onClick={async () => {
+                    <>
+                        <button type="button" className="h-9 px-4 rounded-lg font-bold text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300" onClick={() => setPromptModal({ ...promptModal, isOpen: false })}>Batal</button>
+                        <button type="button" id="save-prompt-btn" className="h-9 px-4 rounded-lg font-bold text-xs bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5" onClick={async () => {
                             const clean = promptModal.value.trim();
                             if (clean) {
                                 try {
@@ -614,46 +532,30 @@ export default function MaterialFormPage({ onNavigate, pageState, material, stor
                                             toast('Pemasok berhasil ditambahkan!');
                                         }
                                     }
-                                } catch (err) {
+                                } catch {
                                     toast(`Gagal menambahkan ${promptModal.type}`, 'error');
                                 }
                             }
                             setPromptModal({ ...promptModal, isOpen: false });
                         }}>
-                            <FiCheck size={18} /> Simpan Data
+                            <FiCheck size={14} /> Simpan Data
                         </button>
-                    </div>
+                    </>
                 }
             >
-                <div className="p-5 bg-slate-50/50 dark:bg-slate-900/50 rounded-3xl border border-slate-100 dark:border-slate-800/60 mb-2 mt-2">
-                    <div className="w-16 h-16 rounded-full bg-blue-100/50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto mb-6 shadow-inner ring-4 ring-white dark:ring-slate-800 relative z-10">
-                        {promptModal.type === 'satuan' ? <FiTag size={28} /> : <FiLayers size={28} />}
-                    </div>
-
-                    <div className="space-y-2">
-                        <div className="flex justify-center mb-1">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">
-                                Nama {promptModal.type === 'satuan' ? 'Satuan' : promptModal.type === 'supplier' ? 'Pemasok/Supplier' : 'Kategori'}
-                            </label>
-                        </div>
-                        <div className="relative group flex items-center">
-                            <div className="absolute left-4 text-slate-300 dark:text-slate-600 group-focus-within:text-blue-500 transition-colors pointer-events-none">
-                                {promptModal.type === 'satuan' ? <FiTag size={18} /> : promptModal.type === 'supplier' ? <FiTruck size={18} /> : <FiLayers size={18} />}
-                            </div>
-                            <input
-                                type="text"
-                                className="w-full bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 rounded-2xl py-4 pl-12 pr-4 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 font-bold dark:text-white transition-all text-center sm:text-left shadow-sm"
-                                placeholder={`Ketik ${promptModal.type === 'satuan' ? 'satuan' : promptModal.type === 'supplier' ? 'nama pemasok' : 'kategori'} baru...`}
-                                value={promptModal.value}
-                                onChange={e => setPromptModal({ ...promptModal, value: e.target.value })}
-                                onKeyDown={e => { if (e.key === 'Enter') { document.getElementById('save-prompt-btn')?.click(); } }}
-                                autoFocus
-                            />
-                        </div>
-                        <p className="text-[11px] font-semibold text-slate-400 text-center mt-3 pt-2 flex items-center justify-center gap-1.5 opacity-80">
-                            <FiAlertCircle size={12} /> Tekan <kbd className="bg-slate-200 dark:bg-slate-700 px-1.5 py-0.5 rounded text-[9px] font-mono text-slate-600 dark:text-slate-300">Enter</kbd> untuk menyimpan
-                        </p>
-                    </div>
+                <div className="space-y-2">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                        Nama {promptModal.type === 'satuan' ? 'Satuan' : promptModal.type === 'supplier' ? 'Pemasok/Supplier' : 'Kategori'}
+                    </label>
+                    <input
+                        type="text"
+                        className="w-full h-9 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 outline-none focus:border-blue-500 font-semibold text-xs dark:text-white"
+                        placeholder={`Ketik ${promptModal.type === 'satuan' ? 'satuan' : promptModal.type === 'supplier' ? 'nama pemasok' : 'kategori'} baru...`}
+                        value={promptModal.value}
+                        onChange={e => setPromptModal({ ...promptModal, value: e.target.value })}
+                        onKeyDown={e => { if (e.key === 'Enter') { document.getElementById('save-prompt-btn')?.click(); } }}
+                        autoFocus
+                    />
                 </div>
             </Modal>
         </div>

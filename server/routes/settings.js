@@ -4,12 +4,102 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const mysqldump = require('mysqldump');
-const { masterPool, getTenantPool, currentMode, currentDbType } = require('../config/database');
+const {
+    masterPool,
+    getTenantPool,
+    getActivePool,
+    getConfigState,
+    getActiveSqlitePath,
+    closeSqlite,
+    initSqlite
+} = require('../config/database');
+const { runMigrations } = require('../database/migrationManager');
 const { verifyToken, requireRole } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+const {
+    updateSettingsSchema,
+    masterOptionSchema,
+    licenseKeySchema,
+    exportProjectSchema,
+    telegramReportSchema,
+    testTelegramSchema
+} = require('../validations/settingsSchema');
 const TenantManager = require('../utils/tenantManager');
 const LicenseManager = require('../utils/licenseManager');
 
-const upload = multer({ dest: path.join(__dirname, '../temp/') });
+const tempDir = path.join(__dirname, '../temp');
+if (!fs.existsSync(tempDir)) {
+    fs.mkdirSync(tempDir, { recursive: true });
+}
+
+const upload = multer({
+    dest: tempDir,
+    limits: { fileSize: 50 * 1024 * 1024 }
+});
+
+const handleSingleUpload = (fieldName) => (req, res, next) => {
+    upload.single(fieldName)(req, res, (err) => {
+        if (err) {
+            if (err instanceof multer.MulterError) {
+                if (err.code === 'LIMIT_FILE_SIZE') {
+                    return res.status(413).json({
+                        error: 'Ukuran file terlalu besar',
+                        message: 'Ukuran file melebihi batas maksimal 50MB'
+                    });
+                }
+                return res.status(400).json({ error: 'Upload file gagal', message: err.message });
+            }
+            return next(err);
+        }
+        return next();
+    });
+};
+
+const DEFAULT_KATEGORI_BAHAN = ['digital', 'offset', 'atk', 'finishing'];
+const DEFAULT_SATUAN_UNIT = ['lembar', 'roll', 'm2', 'pcs', 'box'];
+
+const SQLITE_MAGIC_HEADER = Buffer.from('SQLite format 3\0', 'ascii');
+const ALLOWED_SQLITE_EXTS = new Set(['.sqlite', '.db', '.backup']);
+const DANGEROUS_SQL_PATTERN = /\b(CREATE\s+USER|DROP\s+USER|ALTER\s+USER|GRANT\s+|REVOKE\s+|INTO\s+OUTFILE|INTO\s+DUMPFILE|LOAD_FILE\s*\(|DROP\s+DATABASE|CREATE\s+DATABASE|ALTER\s+DATABASE|SHUTDOWN|SET\s+GLOBAL)\b/i;
+const ALLOWED_RESTORE_TABLES = new Set([
+    'users', 'customers', 'categories', 'products', 'cashier_shifts',
+    'transactions', 'transaction_details', 'cash_flow', 'expenses', 'handovers',
+    'dp_tasks', 'orders', 'order_items', 'materials', 'design_logs',
+    'production_status', 'print_orders', 'digital_printing', 'offset_printing',
+    'offset_products', 'product_options', 'pricing_rules', 'offset_orders',
+    'design_sessions', 'tiered_pricing_rules', 'pricing_logs', 'spk',
+    'spk_payments', 'spk_logs', 'spk_handovers', 'settings', 'wa_config',
+    'log_notifikasi_wa', 'activity_log', 'service_orders', 'service_spareparts',
+    'employees', 'attendance', 'employee_loans', 'salaries',
+    'design_assignments', 'suppliers', 'purchases', 'purchase_items',
+    'stock_movements', 'material_movements', 'fotocopy_prices', 'machines'
+]);
+
+const parseOptionList = (raw, fallback) => {
+    if (!raw) return [...fallback];
+    try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+            const cleaned = parsed.map((v) => String(v || '').trim()).filter(Boolean);
+            return cleaned.length > 0 ? cleaned : [...fallback];
+        }
+    } catch (_) {
+        // Fallback to defaults if stored value is malformed
+    }
+    return [...fallback];
+};
+
+const loadMasterOptions = async (db) => {
+    const [rows] = await db.query(
+        'SELECT `key`, `value` FROM settings WHERE `key` IN (?, ?)',
+        ['master_kategori_bahan', 'master_satuan_unit']
+    );
+    const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    return {
+        kategori_bahan: parseOptionList(map.master_kategori_bahan, DEFAULT_KATEGORI_BAHAN),
+        satuan_unit: parseOptionList(map.master_satuan_unit, DEFAULT_SATUAN_UNIT)
+    };
+};
 
 // GET Semua Settings (Authenticated)
 router.get('/', verifyToken, async (req, res) => {
@@ -22,17 +112,59 @@ router.get('/', verifyToken, async (req, res) => {
     }
 });
 
+// GET Master Bahan Options (kategori_bahan & satuan_unit)
+router.get('/master', verifyToken, async (req, res) => {
+    try {
+        const master = await loadMasterOptions(req.db);
+        res.json(master);
+    } catch (e) {
+        console.error('Settings Master GET Error:', e);
+        res.status(500).json({ message: 'Gagal memuat data master pengaturan' });
+    }
+});
+
+// POST Master Bahan Options (Add new kategori_bahan or satuan_unit)
+router.post('/master', verifyToken, requireRole(['admin', 'operator']), validate(masterOptionSchema), async (req, res) => {
+    try {
+        const { type, value } = req.body;
+        const settingKey = type === 'kategori_bahan' ? 'master_kategori_bahan' : 'master_satuan_unit';
+        const master = await loadMasterOptions(req.db);
+        const list = master[type];
+
+        const exists = list.some((item) => item.toLowerCase() === value.toLowerCase());
+        if (!exists) {
+            list.push(value);
+            const serialized = JSON.stringify(list);
+            const [existing] = await req.db.query('SELECT `key` FROM settings WHERE `key` = ?', [settingKey]);
+            if (existing.length > 0) {
+                await req.db.query('UPDATE settings SET `value` = ? WHERE `key` = ?', [serialized, settingKey]);
+            } else {
+                await req.db.query('INSERT INTO settings (`key`, `value`) VALUES (?, ?)', [settingKey, serialized]);
+            }
+        }
+
+        const updatedMaster = await loadMasterOptions(req.db);
+        res.status(exists ? 200 : 201).json({
+            message: exists ? 'Opsi sudah ada' : 'Opsi berhasil ditambahkan',
+            type,
+            value,
+            ...updatedMaster
+        });
+    } catch (e) {
+        console.error('Settings Master POST Error:', e);
+        res.status(500).json({ message: 'Gagal menyimpan data master pengaturan' });
+    }
+});
+
 // GET Public Settings (Landing Page - SaaS Aware)
 router.get('/public', async (req, res) => {
     try {
         const shopId = req.query.shopId || req.header('X-Shop-Id');
+        const { mode, dialect } = getConfigState();
+        const isStandalone = mode === 'standalone';
+        const isSqlite = dialect === 'sqlite';
 
-        const isStandalone = (process.env.APP_MODE || '').trim() === 'standalone';
-        const isSqlite = (process.env.DB_TYPE || '').trim() === 'sqlite';
-
-        // Standalone Mode: Bypass TenantManager
         if (isStandalone) {
-            const { getActivePool } = require('../config/database');
             const db = await getActivePool();
             const query = "SELECT `key`, `value` FROM settings WHERE `key` LIKE 'landing_%' OR `key` LIKE 'store_%' OR `key` IN ('print_prices', 'binding_prices', 'tarif_desain_per_jam')";
 
@@ -43,7 +175,7 @@ router.get('/public', async (req, res) => {
                 const [dbRows] = await db.query(query);
                 rows = dbRows;
             } else {
-                throw new Error('Unsupported database object type for mode: ' + (isSqlite ? 'sqlite' : 'mysql'));
+                throw new Error('Unsupported database object type for mode: ' + dialect);
             }
             return res.json(rows);
         }
@@ -63,11 +195,9 @@ router.get('/public', async (req, res) => {
 });
 
 // POST Simpan Multiple Settings
-router.post('/', verifyToken, requireRole(['admin']), async (req, res) => {
+router.post('/', verifyToken, requireRole(['admin']), validate(updateSettingsSchema), async (req, res) => {
     try {
         const settings = req.body;
-        if (!Array.isArray(settings)) return res.status(400).json({ message: 'Format data salah' });
-
         const connection = await req.db.getConnection();
         try {
             await connection.beginTransaction();
@@ -80,7 +210,6 @@ router.post('/', verifyToken, requireRole(['admin']), async (req, res) => {
                 }
             }
 
-            // Manual Activity Log to Tenant DB
             await connection.query(
                 'INSERT INTO activity_log (user_id, user_name, action, target, detail, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
                 [req.user.id, req.user.name, 'UPDATE_SETTINGS', 'System', `Update ${settings.length} pengaturan sistem`, req.ip || null]
@@ -103,14 +232,13 @@ router.post('/', verifyToken, requireRole(['admin']), async (req, res) => {
 // GET License Status (Dual-Mode Aware)
 router.get('/license', verifyToken, async (req, res) => {
     try {
-        // --- 1. STANDALONE (OFFLINE) MODE ---
-        if (process.env.APP_MODE === 'standalone') {
-            const { currentDbType } = require('../config/database');
-            
+        const { mode, dialect } = getConfigState();
+
+        if (mode === 'standalone') {
             let rows;
             let installDateRows;
 
-            if (currentDbType === 'sqlite') {
+            if (dialect === 'sqlite' && typeof req.db.all === 'function') {
                 rows = await req.db.all('SELECT `value` FROM settings WHERE `key` = ?', ['license_key']);
                 installDateRows = await req.db.all('SELECT `value` FROM settings WHERE `key` = ?', ['install_date']);
             } else {
@@ -125,9 +253,9 @@ router.get('/license', verifyToken, async (req, res) => {
 
             let installDate = installDateRows && installDateRows.length > 0 ? new Date(installDateRows[0].value) : null;
             if (!installDate) {
-                installDate = new Date(); // Fallback if missing
+                installDate = new Date();
             }
-            
+
             const msPerDay = 1000 * 60 * 60 * 24;
             const daysSinceInstall = (new Date() - installDate) / msPerDay;
             const isTrial = daysSinceInstall <= 3;
@@ -144,7 +272,6 @@ router.get('/license', verifyToken, async (req, res) => {
             });
         }
 
-        // --- 2. SAAS (ONLINE) MODE ---
         const [shops] = await masterPool.query(
             'SELECT shop_name, subscription_status, expiry_date, subscription_plan FROM shops WHERE id = ?',
             [req.user.shopId]
@@ -174,12 +301,12 @@ router.get('/license', verifyToken, async (req, res) => {
  * POST /api/settings/license
  * Activate/Save license key
  */
-router.post('/license', verifyToken, requireRole(['admin']), async (req, res) => {
+router.post('/license', verifyToken, requireRole(['admin']), validate(licenseKeySchema), async (req, res) => {
     try {
         const { licenseKey } = req.body;
-        if (!licenseKey) return res.status(400).json({ message: 'Kode lisensi diperlukan' });
+        const { mode } = getConfigState();
 
-        if (process.env.APP_MODE === 'standalone') {
+        if (mode === 'standalone') {
             const manager = new LicenseManager();
             const result = manager.verifyLicense(licenseKey);
 
@@ -187,7 +314,6 @@ router.post('/license', verifyToken, requireRole(['admin']), async (req, res) =>
                 return res.status(400).json({ message: result.message || 'Lisensi tidak valid' });
             }
 
-            // Save to DB
             const [existing] = await req.db.query('SELECT `key` FROM settings WHERE `key` = ?', ['license_key']);
             if (existing.length > 0) {
                 await req.db.query('UPDATE settings SET `value` = ? WHERE `key` = ?', [licenseKey, 'license_key']);
@@ -195,7 +321,6 @@ router.post('/license', verifyToken, requireRole(['admin']), async (req, res) =>
                 await req.db.query('INSERT INTO settings (`key`, `value`) VALUES (?, ?)', ['license_key', licenseKey]);
             }
 
-            // Log action
             await req.db.query(
                 'INSERT INTO activity_log (user_id, user_name, action, target, detail, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
                 [req.user.id, req.user.name, 'ACTIVATE_LICENSE', 'License', `Aktivasi produk untuk ${result.clientName}`, req.ip || null]
@@ -223,10 +348,11 @@ router.post('/license', verifyToken, requireRole(['admin']), async (req, res) =>
  */
 router.delete('/license', verifyToken, requireRole(['admin']), async (req, res) => {
     try {
-        if (process.env.APP_MODE === 'standalone') {
+        const { mode } = getConfigState();
+
+        if (mode === 'standalone') {
             await req.db.query('DELETE FROM settings WHERE `key` = ?', ['license_key']);
 
-            // Log action
             await req.db.query(
                 'INSERT INTO activity_log (user_id, user_name, action, target, detail, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
                 [req.user.id, req.user.name, 'RESET_LICENSE', 'License', 'Menghapus lisensi offline (Ganti PC)', req.ip || null]
@@ -235,7 +361,6 @@ router.delete('/license', verifyToken, requireRole(['admin']), async (req, res) 
             return res.json({ success: true, message: 'Lisensi offline berhasil direset.' });
         }
 
-        // SaaS Reset logic: Usually just an alert that it's managed by Cloud
         res.json({
             success: true,
             message: 'Mode SaaS: Lisensi dikelola secara terpusat oleh sistem cloud.'
@@ -275,25 +400,24 @@ router.get('/logs', verifyToken, async (req, res) => {
 // GET Backup
 router.get('/backup', verifyToken, requireRole(['admin']), async (req, res) => {
     try {
-        const isSqlite = currentMode === 'standalone' && currentDbType === 'sqlite';
-        const isMysqlStandalone = currentMode === 'standalone' && currentDbType === 'mysql';
-        const isSaas = currentMode === 'saas';
+        const { mode, dialect } = getConfigState();
+        const isSqlite = mode === 'standalone' && dialect === 'sqlite';
+        const isMysqlStandalone = mode === 'standalone' && dialect === 'mysql';
+        const isSaas = mode === 'saas';
 
         if (isSqlite) {
-            const dbPath = process.env.SQLITE_PATH || path.join(__dirname, '../database/pos.sqlite');
+            const dbPath = getActiveSqlitePath();
             if (fs.existsSync(dbPath)) {
                 res.download(dbPath, `pos_backup_${new Date().toISOString().slice(0, 10)}.sqlite`);
                 return;
-            } else {
-                return res.status(404).json({ message: 'Database file not found' });
             }
+            return res.status(404).json({ message: 'Database file not found' });
         } else if (isMysqlStandalone || isSaas) {
             let dbName;
-            
-            const configPath = path.join(__dirname, '../database/db-config.json');
+            const configPath = process.env.DB_CONFIG_PATH || path.join(__dirname, '../database/db-config.json');
             let externalConfig = {};
             if (fs.existsSync(configPath)) {
-                try { externalConfig = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch (e) {}
+                try { externalConfig = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch (_) {}
             }
 
             if (isSaas) {
@@ -301,26 +425,26 @@ router.get('/backup', verifyToken, requireRole(['admin']), async (req, res) => {
                 if (!result) return res.status(404).json({ message: 'Toko tidak ditemukan.' });
                 dbName = result.dbName;
             } else {
-                dbName = externalConfig.DB_NAME || process.env.DB_NAME || 'pos_abadi';
+                dbName = externalConfig.DB_NAME || (externalConfig.mysql && externalConfig.mysql.database) || process.env.DB_NAME || 'pos_abadi';
             }
 
-            if (!fs.existsSync(path.join(__dirname, '../temp'))) {
-                fs.mkdirSync(path.join(__dirname, '../temp'), { recursive: true });
+            if (!fs.existsSync(tempDir)) {
+                fs.mkdirSync(tempDir, { recursive: true });
             }
-            
-            const dumpPath = path.join(__dirname, `../temp/backup_${Date.now()}.sql`);
+
+            const dumpPath = path.join(tempDir, `backup_${Date.now()}.sql`);
 
             await mysqldump({
                 connection: {
-                    host: externalConfig.DB_HOST || process.env.DB_HOST || '127.0.0.1',
-                    user: externalConfig.DB_USER || process.env.DB_USER || 'root',
-                    password: externalConfig.DB_PASS || process.env.DB_PASS || '',
-                    database: dbName,
+                    host: externalConfig.DB_HOST || (externalConfig.mysql && externalConfig.mysql.host) || process.env.DB_HOST || '127.0.0.1',
+                    user: externalConfig.DB_USER || (externalConfig.mysql && externalConfig.mysql.user) || process.env.DB_USER || 'root',
+                    password: externalConfig.DB_PASS || (externalConfig.mysql && externalConfig.mysql.password) || process.env.DB_PASS || '',
+                    database: dbName
                 },
-                dumpToFile: dumpPath,
+                dumpToFile: dumpPath
             });
 
-            res.download(dumpPath, `pos_backup_${new Date().toISOString().slice(0, 10)}.sql`, (err) => {
+            res.download(dumpPath, `pos_backup_${new Date().toISOString().slice(0, 10)}.sql`, () => {
                 if (fs.existsSync(dumpPath)) fs.unlinkSync(dumpPath);
             });
             return;
@@ -333,52 +457,43 @@ router.get('/backup', verifyToken, requireRole(['admin']), async (req, res) => {
 });
 
 // POST Export to Project Root (for GitHub Sync)
-router.post('/export-project', verifyToken, requireRole(['admin']), async (req, res) => {
+router.post('/export-project', verifyToken, requireRole(['admin']), validate(exportProjectSchema), async (req, res) => {
     try {
-        console.log('--- PROSES EKSPOR DATABASE DIMULAI ---');
         const { password } = req.body;
-        if (!password) return res.status(400).json({ message: 'Password diperlukan' });
-
-        // Verify password with DB
         const [users] = await req.db.query('SELECT password FROM users WHERE username = ?', [req.user.username]);
         if (users.length === 0) {
-            console.error('User tidak ditemukan di database');
             return res.status(404).json({ message: 'User tidak ditemukan' });
         }
 
         const bcrypt = require('bcryptjs');
         const isMatch = await bcrypt.compare(password, users[0].password);
         if (!isMatch) {
-            console.error('Password yang dimasukkan salah!');
             return res.status(401).json({ message: 'Password salah!' });
         }
 
-        const isMysql = currentMode === 'standalone' && currentDbType === 'mysql';
+        const { mode, dialect } = getConfigState();
+        const isMysql = mode === 'standalone' && dialect === 'mysql';
         if (!isMysql) return res.status(400).json({ message: 'Fitur ini hanya untuk database MySQL' });
 
-        const configPath = path.join(__dirname, '../database/db-config.json');
+        const configPath = process.env.DB_CONFIG_PATH || path.join(__dirname, '../database/db-config.json');
         let externalConfig = {};
         if (fs.existsSync(configPath)) {
-            try { externalConfig = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch (e) {}
+            try { externalConfig = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch (_) {}
         }
 
-        const dbName = externalConfig.DB_NAME || process.env.DB_NAME || 'pos_abadi';
+        const dbName = externalConfig.DB_NAME || (externalConfig.mysql && externalConfig.mysql.database) || process.env.DB_NAME || 'pos_abadi';
         const exportPath = path.join(__dirname, '../../db_pos_abadi.sql');
-        
-        console.log('Mengekspor database:', dbName);
-        console.log('Ke lokasi:', exportPath);
 
         await mysqldump({
             connection: {
-                host: externalConfig.DB_HOST || process.env.DB_HOST || '127.0.0.1',
-                user: externalConfig.DB_USER || process.env.DB_USER || 'root',
-                password: (externalConfig.DB_PASS || process.env.DB_PASS || '').trim(), // Trim space if any
-                database: dbName,
+                host: externalConfig.DB_HOST || (externalConfig.mysql && externalConfig.mysql.host) || process.env.DB_HOST || '127.0.0.1',
+                user: externalConfig.DB_USER || (externalConfig.mysql && externalConfig.mysql.user) || process.env.DB_USER || 'root',
+                password: (externalConfig.DB_PASS || (externalConfig.mysql && externalConfig.mysql.password) || process.env.DB_PASS || '').trim(),
+                database: dbName
             },
-            dumpToFile: exportPath,
+            dumpToFile: exportPath
         });
 
-        console.log('--- EKSPOR BERHASIL ---');
         res.json({ message: 'Database berhasil diekspor ke folder project!', path: 'db_pos_abadi.sql' });
     } catch (e) {
         console.error('ERROR EKSPOR:', e.message);
@@ -386,84 +501,172 @@ router.post('/export-project', verifyToken, requireRole(['admin']), async (req, 
     }
 });
 
-// POST Restore
-router.post('/restore', verifyToken, requireRole(['admin']), upload.single('backup'), async (req, res) => {
-    try {
-        if (!req.file) return res.status(400).json({ message: 'File backup diperlukan' });
+// POST Restore (Hardened SQLite & MySQL)
+router.post('/restore', verifyToken, requireRole(['admin']), handleSingleUpload('backup'), async (req, res) => {
+    if (!req.file) {
+        return res.status(400).json({ message: 'File backup diperlukan' });
+    }
 
-        const isSqlite = currentMode === 'standalone' && currentDbType === 'sqlite';
-        const isMysqlStandalone = currentMode === 'standalone' && currentDbType === 'mysql';
-        const isSaas = currentMode === 'saas';
+    const uploadedPath = req.file.path;
+    const uploadedExt = path.extname(req.file.originalname || '').toLowerCase();
+
+    try {
+        const { mode, dialect } = getConfigState();
+        const isSqlite = mode === 'standalone' && dialect === 'sqlite';
+        const isMysqlStandalone = mode === 'standalone' && dialect === 'mysql';
+        const isSaas = mode === 'saas';
 
         if (isSqlite) {
-            const dbPath = process.env.SQLITE_PATH || path.join(__dirname, '../database/pos.sqlite');
-            fs.copyFileSync(req.file.path, dbPath);
-            fs.unlinkSync(req.file.path);
-            
-            await req.db.query(
-                'INSERT INTO activity_log (user_id, user_name, action, target, detail, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
-                [req.user.id, req.user.name, 'RESTORE_DB', 'System', 'Memulihkan database SQLite', req.ip || null]
-            );
-            return res.json({ message: 'Database berhasil dipulihkan' });
+            if (!ALLOWED_SQLITE_EXTS.has(uploadedExt)) {
+                return res.status(400).json({ message: 'Ekstensi file backup SQLite tidak valid (harus .sqlite, .db, atau .backup)' });
+            }
+
+            // Validate exact 16-byte SQLite header
+            const headerBuf = Buffer.alloc(16);
+            const fd = fs.openSync(uploadedPath, 'r');
+            let bytesRead = 0;
+            try {
+                bytesRead = fs.readSync(fd, headerBuf, 0, 16, 0);
+            } finally {
+                fs.closeSync(fd);
+            }
+
+            if (bytesRead < 16 || !headerBuf.equals(SQLITE_MAGIC_HEADER)) {
+                return res.status(400).json({ message: 'File backup SQLite tidak valid atau rusak (header SQLite tidak cocok)' });
+            }
+
+            const dbPath = getActiveSqlitePath();
+            const backupPath = `${dbPath}.${Date.now()}.bak`;
+            let hasBackup = false;
+
+            await closeSqlite();
+            fs.rmSync(`${dbPath}-wal`, { force: true });
+            fs.rmSync(`${dbPath}-shm`, { force: true });
+
+            if (fs.existsSync(dbPath)) {
+                fs.copyFileSync(dbPath, backupPath);
+                hasBackup = true;
+            }
+
+            try {
+                fs.copyFileSync(uploadedPath, dbPath);
+                const restoredDb = await initSqlite();
+                const integrityRows = await restoredDb.all('PRAGMA integrity_check');
+                const integrityStatus = integrityRows?.[0]?.integrity_check;
+
+                if (integrityStatus !== 'ok') {
+                    throw new Error(`PRAGMA integrity_check gagal: ${integrityStatus || 'unknown'}`);
+                }
+
+                await runMigrations({ db: restoredDb, mode, dialect });
+
+                await restoredDb.query(
+                    'INSERT INTO activity_log (user_id, user_name, action, target, detail, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
+                    [req.user.id, req.user.name, 'RESTORE_DB', 'System', 'Memulihkan database SQLite', req.ip || null]
+                );
+
+                if (hasBackup && fs.existsSync(backupPath)) {
+                    fs.unlinkSync(backupPath);
+                }
+
+                return res.json({ message: 'Database berhasil dipulihkan' });
+            } catch (restoreErr) {
+                await closeSqlite();
+                fs.rmSync(`${dbPath}-wal`, { force: true });
+                fs.rmSync(`${dbPath}-shm`, { force: true });
+                if (hasBackup && fs.existsSync(backupPath)) {
+                    fs.copyFileSync(backupPath, dbPath);
+                    fs.unlinkSync(backupPath);
+                    await initSqlite();
+                }
+                return res.status(400).json({ message: 'File backup SQLite rusak atau gagal diverifikasi: ' + restoreErr.message });
+            }
         } else if (isMysqlStandalone || isSaas) {
-            const sqlContent = fs.readFileSync(req.file.path, 'utf8');
+            if (uploadedExt !== '.sql') {
+                return res.status(400).json({ message: 'Ekstensi file restore MySQL harus .sql' });
+            }
+
+            const sqlContent = fs.readFileSync(uploadedPath, 'utf8');
+            if (!sqlContent || !sqlContent.trim()) {
+                return res.status(400).json({ message: 'File SQL kosong' });
+            }
+
+            if (DANGEROUS_SQL_PATTERN.test(sqlContent)) {
+                return res.status(400).json({ message: 'File SQL mengandung perintah berbahaya yang ditolak' });
+            }
+
+            const hasValidStatement = /\b(CREATE\s+TABLE|INSERT\s+INTO)\b/i.test(sqlContent);
+            if (!hasValidStatement) {
+                return res.status(400).json({ message: 'File SQL tidak berisi pernyataan CREATE TABLE atau INSERT INTO yang valid' });
+            }
+
+            const tableNames = [];
+            const createRegex = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([a-zA-Z0-9_]+)`?/gi;
+            let match;
+            while ((match = createRegex.exec(sqlContent)) !== null) {
+                const tbl = match[1];
+                if (!/^[a-zA-Z0-9_]+$/.test(tbl) || !ALLOWED_RESTORE_TABLES.has(tbl)) {
+                    return res.status(400).json({ message: `Nama tabel tidak diizinkan dalam file restore: ${tbl}` });
+                }
+                tableNames.push(tbl);
+            }
+
+            const insertRegex = /INSERT\s+(?:IGNORE\s+)?INTO\s+`?([a-zA-Z0-9_]+)`?/gi;
+            while ((match = insertRegex.exec(sqlContent)) !== null) {
+                const tbl = match[1];
+                if (!/^[a-zA-Z0-9_]+$/.test(tbl) || !ALLOWED_RESTORE_TABLES.has(tbl)) {
+                    return res.status(400).json({ message: `Nama tabel INSERT tidak diizinkan dalam file restore: ${tbl}` });
+                }
+            }
+
             const connection = await req.db.getConnection();
-            
             try {
                 await connection.query('SET FOREIGN_KEY_CHECKS=0');
-                
-                // Extract and drop existing tables to prevent duplicate key errors during restore
-                const tableNames = [];
-                const regex = /CREATE TABLE IF NOT EXISTS `([^`]+)`/g;
-                let match;
-                while ((match = regex.exec(sqlContent)) !== null) {
-                    tableNames.push(match[1]);
-                }
-                
+
                 for (const tableName of tableNames) {
                     await connection.query(`DROP TABLE IF EXISTS \`${tableName}\``);
                 }
 
                 await connection.query(sqlContent);
                 await connection.query('SET FOREIGN_KEY_CHECKS=1');
-                
+
                 await connection.query(
                     'INSERT INTO activity_log (user_id, user_name, action, target, detail, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
                     [req.user.id, req.user.name, 'RESTORE_DB', 'System', 'Memulihkan database MySQL', req.ip || null]
                 );
 
-                res.json({ message: 'Database berhasil dipulihkan' });
+                return res.json({ message: 'Database berhasil dipulihkan' });
             } catch (dbErr) {
                 await connection.query('SET FOREIGN_KEY_CHECKS=1');
                 throw dbErr;
             } finally {
                 connection.release();
-                if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
             }
-            return;
         }
-        res.status(400).json({ message: 'Mode restore tidak didukung' });
+
+        return res.status(400).json({ message: 'Mode restore tidak didukung' });
     } catch (e) {
         console.error('Restore error:', e);
-        if (req.file && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
-        res.status(500).json({ message: 'Gagal memulihkan database: ' + e.message });
+        return res.status(500).json({ message: 'Gagal memulihkan database: ' + e.message });
+    } finally {
+        if (uploadedPath && fs.existsSync(uploadedPath)) {
+            try { fs.unlinkSync(uploadedPath); } catch (_) {}
+        }
     }
 });
 
 // Send Manual Telegram Report
-router.post('/telegram-report', verifyToken, async (req, res) => {
+router.post('/telegram-report', verifyToken, validate(telegramReportSchema), async (req, res) => {
     try {
         const { type } = req.body;
         const { sendDailyReport, sendStockReport } = require('../utils/notificationHelper');
-        
+
         if (type === 'daily') {
             await sendDailyReport(req.db);
-        } else if (type === 'stock') {
-            await sendStockReport(req.db);
         } else {
-            return res.status(400).json({ message: 'Tipe laporan tidak valid' });
+            await sendStockReport(req.db);
         }
-        
+
         res.json({ success: true, message: `Laporan ${type} berhasil dikirim ke Telegram` });
     } catch (e) {
         console.error(e);
@@ -472,18 +675,20 @@ router.post('/telegram-report', verifyToken, async (req, res) => {
 });
 
 // Test Telegram Notification
-router.post('/test-telegram', verifyToken, requireRole(['admin']), async (req, res) => {
-
+router.post('/test-telegram', verifyToken, requireRole(['admin']), validate(testTelegramSchema), async (req, res) => {
     try {
         const { telegram_bot_token, telegram_chat_id } = req.body;
         const { sendTelegramNotification } = require('../utils/notificationHelper');
-        
-        await sendTelegramNotification('🧪 <b>TEST NOTIFIKASI</b>\n\nSelamat! Integrasi Telegram Anda berhasil dikonfigurasi pada sistem POS Abadi Jaya.', {
-            telegram_bot_token,
-            telegram_chat_id,
-            telegram_enabled: true
-        });
-        
+
+        await sendTelegramNotification(
+            '🧪 <b>TEST NOTIFIKASI</b>\n\nSelamat! Integrasi Telegram Anda berhasil dikonfigurasi pada sistem POS Abadi Jaya.',
+            {
+                telegram_bot_token,
+                telegram_chat_id,
+                telegram_enabled: true
+            }
+        );
+
         res.json({ message: 'Pesan tes berhasil dikirim ke Telegram' });
     } catch (e) {
         console.error(e);
@@ -491,36 +696,15 @@ router.post('/test-telegram', verifyToken, requireRole(['admin']), async (req, r
     }
 });
 
-// POST Manual Telegram Report (from POS Dashboard)
-router.post('/telegram-report', verifyToken, async (req, res) => {
-    try {
-        const { type } = req.body;
-        const { sendDailyReport, sendStockReport } = require('../utils/notificationHelper');
-        
-        if (type === 'daily') {
-            await sendDailyReport(req.db);
-        } else if (type === 'stock') {
-            await sendStockReport(req.db);
-        } else {
-            return res.status(400).json({ message: 'Tipe laporan tidak valid' });
-        }
-        
-        res.json({ success: true, message: 'Laporan sedang dikirim...' });
-    } catch (e) {
-        console.error(e);
-        res.status(500).json({ message: 'Gagal memicu pengiriman laporan: ' + e.message });
-    }
-});
-
-
-// GET Check for System Updates (GitHub API)
-router.get('/check-update', async (req, res) => {
+// GET Check for System Updates (Admin-only, 5s timeout)
+router.get('/check-update', verifyToken, requireRole(['admin']), async (req, res) => {
     try {
         const https = require('https');
         const options = {
             hostname: 'api.github.com',
             path: '/repos/abadijayacopier/pos-percetakan/commits/main',
-            headers: { 
+            timeout: 5000,
+            headers: {
                 'User-Agent': 'POS-Abadi-Jaya',
                 'Accept': 'application/vnd.github.v3+json'
             }
@@ -528,16 +712,17 @@ router.get('/check-update', async (req, res) => {
 
         const githubReq = https.get(options, (apiRes) => {
             let data = '';
-            apiRes.on('data', (chunk) => data += chunk);
+            apiRes.on('data', (chunk) => { data += chunk; });
             apiRes.on('end', () => {
+                if (res.headersSent) return;
                 try {
                     if (apiRes.statusCode !== 200) {
                         return res.status(apiRes.statusCode).json({ message: 'GitHub API Error: ' + apiRes.statusMessage });
                     }
                     const commit = JSON.parse(data);
                     const packageJson = require('../../package.json');
-                    
-                    res.json({
+
+                    return res.json({
                         currentVersion: packageJson.version,
                         latestCommit: {
                             sha: commit.sha,
@@ -548,20 +733,26 @@ router.get('/check-update', async (req, res) => {
                         }
                     });
                 } catch (parseErr) {
-                    res.status(500).json({ message: 'Gagal parse data update' });
+                    return res.status(500).json({ message: 'Gagal parse data update' });
                 }
             });
         });
 
+        githubReq.setTimeout(5000, () => {
+            githubReq.destroy(new Error('Request timeout'));
+        });
+
         githubReq.on('error', (e) => {
-            res.status(500).json({ message: 'Gagal koneksi ke GitHub: ' + e.message });
+            if (!res.headersSent) {
+                res.status(504).json({ message: 'Gagal koneksi ke GitHub: ' + e.message });
+            }
         });
     } catch (e) {
         console.error('Update Check Error:', e);
-        res.status(500).json({ message: 'Internal Server Error saat cek update' });
+        if (!res.headersSent) {
+            res.status(500).json({ message: 'Internal Server Error saat cek update' });
+        }
     }
 });
 
 module.exports = router;
-
-

@@ -5,14 +5,16 @@ import html2pdf from 'html2pdf.js';
 import Swal from 'sweetalert2';
 import { ProfitLossContent } from '../components/ProfitLossContent';
 import PrintReportLayout from '../components/PrintReportLayout';
+import ViewModeToggle from '../components/ui/ViewModeToggle';
 import {
     FiFileText, FiDollarSign, FiShoppingCart, FiUsers, FiPrinter,
     FiDownload, FiCalendar, FiTrendingUp, FiBox, FiAlertTriangle, FiActivity,
     FiChevronLeft, FiChevronRight, FiPieChart, FiArrowUpRight, FiArrowDownRight, FiSend, FiZap
 } from 'react-icons/fi';
 
-export default function ReportsPage({ user }) {
+export default function ReportsPage() {
     const [activeTab, setActiveTab] = useState('sales');
+    const [viewMode, setViewMode] = useState('card');
     const [dateFrom, setDateFrom] = useState(() => {
         const d = new Date(); d.setMonth(d.getMonth() - 1);
         return d.toISOString().slice(0, 10);
@@ -106,15 +108,6 @@ export default function ReportsPage({ user }) {
             lowStock: allProducts.filter(p => p.stock <= (p.minStock || 0) && (p.minStock || 0) > 0).length
         };
     }, [transactions, products, allCustomers, allProducts]);
-
-    const filteredTransactions = useMemo(() => {
-        return allTransactions.filter(t => {
-            const d = t.date ? new Date(t.date).toISOString().slice(0, 10) : '';
-            if (d < dateFrom || d > dateTo) return false;
-            if (activeTab === 'profit-loss') return true; // Show all for P&L logic
-            return true;
-        }).sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
-    }, [allTransactions, dateFrom, dateTo, activeTab]);
 
     const totals = useMemo(() => {
         const cashIn = allCashFlow.filter(c => c.type === 'in').reduce((s, c) => s + (c.amount || 0), 0);
@@ -329,7 +322,7 @@ export default function ReportsPage({ user }) {
                             text: 'Laporan PDF telah diunduh.',
                             confirmButtonColor: '#3b82f6'
                         });
-                    } catch (e) {
+                    } catch {
                         Swal.fire({
                             icon: 'error',
                             title: 'Gagal',
@@ -498,27 +491,27 @@ export default function ReportsPage({ user }) {
         const currentPage = pages[tab];
         if (totalPages <= 1) return null;
         return (
-            <div className="p-6 bg-slate-50/30 dark:bg-slate-800/20 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                    Showing {(currentPage - 1) * PER_PAGE + 1}–{Math.min(currentPage * PER_PAGE, total)} of {total} records
+            <div className="px-3.5 py-2.5 bg-slate-50/40 dark:bg-slate-800/20 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                    {(currentPage - 1) * PER_PAGE + 1}–{Math.min(currentPage * PER_PAGE, total)} dari {total}
                 </p>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                     <button
                         onClick={() => handlePageChange(tab, Math.max(1, currentPage - 1))}
                         disabled={currentPage === 1}
-                        className="size-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all shadow-sm text-slate-600 dark:text-slate-400"
+                        className="size-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center hover:bg-slate-50 disabled:opacity-30 text-slate-600 dark:text-slate-300"
                     >
-                        <FiChevronLeft size={18} />
+                        <FiChevronLeft size={15} />
                     </button>
-                    <span className="text-xs font-black min-w-12 text-center dark:text-white">
-                        {currentPage} <span className="text-slate-400">/</span> {totalPages}
+                    <span className="text-xs font-bold min-w-12 text-center dark:text-white tabular-nums">
+                        {currentPage} / {totalPages}
                     </span>
                     <button
                         onClick={() => handlePageChange(tab, Math.min(totalPages, currentPage + 1))}
                         disabled={currentPage === totalPages}
-                        className="size-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all shadow-sm text-slate-600 dark:text-slate-400"
+                        className="size-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center hover:bg-slate-50 disabled:opacity-30 text-slate-600 dark:text-slate-300"
                     >
-                        <FiChevronRight size={18} />
+                        <FiChevronRight size={15} />
                     </button>
                 </div>
             </div>
@@ -526,96 +519,85 @@ export default function ReportsPage({ user }) {
     };
 
     return (
-        <div className="p-4 sm:p-8 space-y-8 print:space-y-0 print:p-0 font-display bg-slate-50/30 dark:bg-transparent print:bg-white dark:print:bg-white print:text-black dark:print:text-black min-h-screen print:min-h-0 print:h-auto print:block">
+        <div className="p-3 sm:p-5 space-y-4 max-w-[1600px] mx-auto print:space-y-0 print:p-0 print:bg-white dark:print:bg-white print:text-black dark:print:text-black print:min-h-0 print:h-auto print:block">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 print:hidden">
-                <div>
-                    <h1 className="text-3xl font-black text-slate-900 dark:text-white flex items-center gap-4">
-                        <div className="p-3 bg-blue-600 rounded-2xl text-white shadow-xl shadow-blue-500/20">
-                            <FiPieChart className="text-2xl" />
-                        </div>
-                        Laporan Bisnis
-                    </h1>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mt-2 ml-1 italic opacity-75 underline decoration-blue-500/30 underline-offset-4">Real-time Financial & Operational Intelligence</p>
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 print:hidden">
+                <div className="flex items-center gap-3">
+                    <div className="size-9 bg-blue-50 dark:bg-blue-900/30 rounded-lg text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                        <FiPieChart size={18} />
+                    </div>
+                    <div>
+                        <h1 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">Laporan Bisnis</h1>
+                        <p className="text-xs text-slate-500">Analisis penjualan, stok master, mutasi, pelanggan & laba rugi</p>
+                    </div>
                 </div>
 
-                <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
+                <div className="flex items-center gap-2 w-full lg:w-auto flex-wrap">
                     <button
                         onClick={handleGenerateReport}
-                        className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-7 py-3.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white rounded-2xl font-black transition-all shadow-xl shadow-amber-500/25 active:scale-95 text-sm group"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-semibold text-xs transition-colors cursor-pointer"
                     >
-                        <FiZap className="text-lg group-hover:rotate-12 transition-transform" />
-                        Generate Laporan
+                        <FiZap size={13} /> Generate PDF
                     </button>
-                    <div className="flex gap-3 w-full sm:w-auto">
-                        <button
-                            onClick={() => window.print()}
-                            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3.5 bg-slate-900 hover:bg-black dark:bg-white dark:hover:bg-gray-100 text-white dark:text-slate-900 rounded-2xl font-bold transition-all shadow-xl shadow-slate-900/20 active:scale-95 text-sm"
-                        >
-                            <FiPrinter size={16} />
-                            Cetak
-                        </button>
-                        <button
-                            onClick={handleExportPDF}
-                            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3.5 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl font-bold transition-all shadow-xl shadow-rose-900/20 active:scale-95 text-sm"
-                        >
-                            <FiDownload size={16} />
-                            Ekspor PDF
-                        </button>
-                    </div>
-                        <button
-                            onClick={async () => {
-                                try {
-                                    const res = await api.post('/settings/telegram-report', { type: activeTab === 'products' ? 'stock' : 'daily' });
-                                    if (res.data.success) {
-                                        Swal.fire({ icon: 'success', title: 'Terkirim!', text: 'Laporan berhasil dikirim ke Telegram.', timer: 1500, showConfirmButton: false });
-                                    }
-                                } catch (err) {
-                                    Swal.fire({ icon: 'error', title: 'Gagal', text: err.response?.data?.message || err.message });
+                    <button
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg font-semibold text-xs hover:bg-slate-50 cursor-pointer"
+                    >
+                        <FiPrinter size={13} /> Cetak
+                    </button>
+                    <button
+                        onClick={handleExportPDF}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold text-xs transition-colors cursor-pointer"
+                    >
+                        <FiDownload size={13} /> PDF
+                    </button>
+                    <button
+                        onClick={async () => {
+                            try {
+                                const res = await api.post('/settings/telegram-report', { type: activeTab === 'products' ? 'stock' : 'daily' });
+                                if (res.data.success) {
+                                    Swal.fire({ icon: 'success', title: 'Terkirim!', text: 'Laporan berhasil dikirim ke Telegram.', timer: 1500, showConfirmButton: false });
                                 }
-                            }}
-                            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-sky-500 hover:bg-sky-600 text-white px-6 py-3.5 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-xl shadow-sky-500/20 active:scale-95 group"
-                        >
-                            <FiSend className="text-lg group-hover:translate-x-0.5 transition-transform" />
-                            Kirim ke Telegram
-                        </button>
-                        <button
-                            onClick={activeTab === 'profit-loss' ? exportProfitLossExcel :
-                                activeTab === 'sales' ? exportSalesExcel :
-                                    activeTab === 'products' ? exportProductExcel :
-                                        activeTab === 'movements' ? exportMovementsExcel :
-                                            exportCustomerExcel}
-                            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-3.5 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-xl shadow-emerald-500/20 active:scale-95 group"
-                        >
-                            <FiDownload className="text-lg group-hover:translate-y-0.5 transition-transform" />
-                            Excel (.xls)
-                        </button>
+                            } catch (err) {
+                                Swal.fire({ icon: 'error', title: 'Gagal', text: err.response?.data?.message || err.message });
+                            }
+                        }}
+                        className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                        <FiSend size={13} /> Telegram
+                    </button>
+                    <button
+                        onClick={activeTab === 'profit-loss' ? exportProfitLossExcel :
+                            activeTab === 'sales' ? exportSalesExcel :
+                                activeTab === 'products' ? exportProductExcel :
+                                    activeTab === 'movements' ? exportMovementsExcel :
+                                        exportCustomerExcel}
+                        className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                        <FiDownload size={13} /> Excel
+                    </button>
                 </div>
             </div>
 
-
-
-            {/* Print Only Header (Only for tabs without their own PrintReportLayout) */}
             {!['sales', 'profit-loss'].includes(activeTab) && (
-                <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-8">
+                <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-6">
                     <h2 className="text-2xl font-black text-slate-900 uppercase tracking-tighter">
                         Laporan {
                             activeTab === 'products' ? 'Stok Produk' :
-                                activeTab === 'profit-loss' ? 'Laba Rugi' :
-                                    activeTab === 'movements' ? 'Mutasi Stok' :
-                                        activeTab === 'customers' ? 'Analisis Pelanggan' :
-                                            'Penjualan'
+                                activeTab === 'movements' ? 'Mutasi Stok' :
+                                    activeTab === 'customers' ? 'Analisis Pelanggan' :
+                                        'Penjualan'
                         }
                     </h2>
-                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">
+                    <p className="text-xs font-bold text-slate-500 mt-1">
                         Periode: {formatDate(dateFrom)} - {formatDate(dateTo)} | Dicetak: {formatDateTime(new Date())}
                     </p>
                 </div>
             )}
 
             {/* Filter Bar */}
-            <div className="bg-white dark:bg-slate-900 p-6 rounded-[2.5rem] shadow-sm border border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row gap-6 justify-between print:hidden">
-                <div className="flex gap-2 overflow-auto pb-2 lg:pb-0 items-center">
+            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row gap-3 justify-between items-start lg:items-center print:hidden">
+                <div className="flex gap-1.5 overflow-x-auto w-full lg:w-auto">
                     {[
                         { id: 'sales', label: 'Penjualan', icon: FiShoppingCart },
                         { id: 'products', label: 'Stok Master', icon: FiBox },
@@ -626,121 +608,140 @@ export default function ReportsPage({ user }) {
                         <button
                             key={tab.id}
                             onClick={() => setActiveTab(tab.id)}
-                            className={`px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border ${activeTab === tab.id
-                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 shadow-lg'
-                                : 'bg-white dark:bg-slate-800 text-slate-400 border-slate-100 dark:border-slate-700 hover:border-slate-300'
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${activeTab === tab.id
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                                 }`}
                         >
-                            <tab.icon className="text-sm" />
+                            <tab.icon size={13} />
                             {tab.label}
                         </button>
                     ))}
                 </div>
 
-                <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-800/50 p-2 rounded-2xl border border-slate-100 dark:border-slate-800">
-                    <FiCalendar className="text-slate-400 ml-2" />
-                    <input aria-label="Input"
-                        type="date"
-                        value={dateFrom}
-                        onChange={e => setDateFrom(e.target.value)}
-                        className="bg-transparent border-none text-[10px] font-black text-slate-900 dark:text-white focus:ring-0 uppercase cursor-pointer"
-                    />
-                    <div className="w-4 h-0.5 bg-slate-300 dark:bg-slate-700"></div>
-                    <input aria-label="Input"
-                        type="date"
-                        value={dateTo}
-                        onChange={e => setDateTo(e.target.value)}
-                        className="bg-transparent border-none text-[10px] font-black text-slate-900 dark:text-white focus:ring-0 uppercase cursor-pointer"
-                    />
+                <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800 px-2.5 h-9 rounded-lg border border-slate-200 dark:border-slate-700">
+                        <FiCalendar className="text-slate-400" size={13} />
+                        <input
+                            aria-label="Dari Tanggal"
+                            type="date"
+                            value={dateFrom}
+                            onChange={e => setDateFrom(e.target.value)}
+                            className="bg-transparent border-none text-xs font-semibold text-slate-800 dark:text-white focus:ring-0 cursor-pointer"
+                        />
+                        <span className="text-slate-400 text-xs">-</span>
+                        <input
+                            aria-label="Sampai Tanggal"
+                            type="date"
+                            value={dateTo}
+                            onChange={e => setDateTo(e.target.value)}
+                            className="bg-transparent border-none text-xs font-semibold text-slate-800 dark:text-white focus:ring-0 cursor-pointer"
+                        />
+                    </div>
+                    {activeTab !== 'profit-loss' && (
+                        <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
+                    )}
                 </div>
             </div>
 
             {/* ============ SALES REPORT ============ */}
             {activeTab === 'sales' && (
                 <>
-                    <div className="space-y-8 slide-in-from-bottom-4 duration-500 print:hidden">
-                        {/* Metrics */}
-                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+                    <div className="space-y-4 print:hidden">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 tabular-nums">
                             {[
-                                { label: 'Total Revenue', value: formatRupiah(totalRevenue), icon: FiDollarSign, color: 'blue', sub: 'Gross Income' },
-                                { label: 'Transactions', value: totalTrx, icon: FiShoppingCart, color: 'emerald', sub: 'Order Count' },
-                                { label: 'Avg / Trx', value: formatRupiah(avgTrx), icon: FiTrendingUp, color: 'indigo', sub: 'Basket Size' },
-                                { label: 'Cash Inflow', value: formatRupiah(cashIn), icon: FiArrowUpRight, color: 'emerald', sub: 'Verified Flow' },
+                                { label: 'Total Revenue', value: formatRupiah(totalRevenue), icon: FiDollarSign, bg: 'bg-blue-50 dark:bg-blue-900/20 text-blue-600', sub: 'Gross Income' },
+                                { label: 'Transactions', value: totalTrx, icon: FiShoppingCart, bg: 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600', sub: 'Order Count' },
+                                { label: 'Avg / Trx', value: formatRupiah(avgTrx), icon: FiTrendingUp, bg: 'bg-sky-50 dark:bg-sky-900/20 text-sky-600', sub: 'Basket Size' },
+                                { label: 'Cash Inflow', value: formatRupiah(cashIn), icon: FiArrowUpRight, bg: 'bg-teal-50 dark:bg-teal-900/20 text-teal-600', sub: 'Verified Flow' },
                             ].map((s, i) => (
-                                <div key={i} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm group">
-                                    <div className="flex justify-between items-start mb-4">
-                                        <div className={`p-4 rounded-2xl ${s.color === 'blue' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' :
-                                            s.color === 'emerald' ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600' :
-                                                'bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600'
-                                            }`}>
-                                            <s.icon className="text-xl" />
-                                        </div>
-                                        <span className="text-[9px] font-black text-slate-300 uppercase tracking-widest">{s.sub}</span>
+                                <div key={i} className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center gap-3">
+                                    <div className={`p-2.5 rounded-lg shrink-0 ${s.bg}`}><s.icon size={16} /></div>
+                                    <div className="min-w-0">
+                                        <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider truncate">{s.label}</p>
+                                        <p className="text-lg font-extrabold text-slate-900 dark:text-white truncate">{s.value}</p>
                                     </div>
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 opacity-75">{s.label}</p>
-                                    <p className="text-2xl font-black text-slate-900 dark:text-white italic tracking-tighter leading-none">{s.value}</p>
                                 </div>
                             ))}
                         </div>
 
-                        {/* Payment Breakdown */}
                         {paymentBreakdown.length > 0 && (
-                            <div className="bg-white dark:bg-slate-900 p-6 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm print:hidden">
-                                <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-widest mb-6 flex items-center gap-3">
-                                    <div className="size-2 bg-blue-500 rounded-full"></div>
-                                    Metode Settlement
-                                </h3>
-                                <div className="flex flex-wrap gap-4">
+                            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 print:hidden">
+                                <h3 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider mb-3">Metode Settlement</h3>
+                                <div className="flex flex-wrap gap-2.5 tabular-nums">
                                     {paymentBreakdown.map(pb => (
-                                        <div key={pb.method} className="px-6 py-4 bg-slate-50 dark:bg-slate-800/40 rounded-3xl border border-slate-100 dark:border-slate-800 flex flex-col min-w-[140px]">
-                                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 opacity-75">{pb.method}</span>
-                                            <span className="text-lg font-black text-slate-900 dark:text-white italic tracking-tighter">{formatRupiah(pb.amount)}</span>
+                                        <div key={pb.method} className="px-3.5 py-2 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200/70 dark:border-slate-700 min-w-[130px]">
+                                            <span className="text-[10px] font-bold text-slate-400 uppercase block">{pb.method}</span>
+                                            <span className="text-sm font-extrabold text-slate-900 dark:text-white">{formatRupiah(pb.amount)}</span>
                                         </div>
                                     ))}
                                 </div>
                             </div>
                         )}
 
-                        {/* Transaction Table */}
-                        <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                            <div className="p-8 border-b border-slate-100 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-800/20 flex justify-between items-center">
-                                <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-3">
-                                    <div className="size-3 bg-indigo-500 rounded-full"></div>
+                        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30">
+                                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                                     Log Transaksi Periode ({transactions.length})
                                 </h3>
                             </div>
-                            <div className="overflow-auto">
-                                <table className="w-full text-left">
+                            {viewMode === 'card' ? (
+                                <div className="p-3.5">
+                                    {transactions.length === 0 ? (
+                                        <div className="py-10 text-center text-slate-400 text-xs">Belum ada data transaksi di periode ini</div>
+                                    ) : (
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                                            {paginatedSales.map(t => {
+                                                const tLower = (t.type || '').toLowerCase();
+                                                const typeLabel = (tLower === 'service' || tLower === 'fotocopy') ? 'Cetak'
+                                                    : tLower === 'service_order' ? 'Service Mesin'
+                                                        : (tLower === 'atk' || tLower === 'kasir') ? 'Kasir'
+                                                            : tLower.includes('atk +') ? t.type.replace(/atk/i, 'Kasir').replace(/ATK/i, 'Kasir')
+                                                                : (t.type || '-');
+                                                return (
+                                                    <div key={t.id} className="bg-slate-50/70 dark:bg-slate-900/50 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 flex flex-col justify-between gap-2">
+                                                        <div className="flex items-start justify-between gap-2">
+                                                            <div className="min-w-0">
+                                                                <span className="text-xs font-bold text-blue-600 dark:text-blue-400 tabular-nums block">{t.invoiceNo}</span>
+                                                                <span className="text-[10px] text-slate-400 tabular-nums">{formatDate(t.date)} · {new Date(t.date || t.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
+                                                            </div>
+                                                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 uppercase shrink-0">{typeLabel}</span>
+                                                        </div>
+                                                        <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{t.customerName || 'Pelanggan Umum'}</p>
+                                                        <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs">
+                                                            <span className="text-[11px] font-semibold text-slate-500 uppercase">{t.paymentType || t.paymentMethod} · {t.userName}</span>
+                                                            <span className="font-bold text-emerald-600 tabular-nums">{formatRupiah(t.total)}</span>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse">
                                     <thead>
-                                        <tr className="text-[10px] font-black uppercase tracking-widest text-slate-400 bg-slate-50/50 dark:bg-slate-800/30">
-                                            <th className="px-8 py-5">No Invoice</th>
-                                            <th className="px-8 py-5">Timestamp</th>
-                                            <th className="px-8 py-5">Pelanggan</th>
-                                            <th className="px-8 py-5">Tipe Order</th>
-                                            <th className="px-8 py-5 text-right">Settlement</th>
-                                            <th className="px-8 py-5">Payment</th>
-                                            <th className="px-8 py-5 text-right">Authorized</th>
+                                        <tr className="text-[11px] font-bold uppercase tracking-wider text-slate-500 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
+                                            <th className="py-2.5 px-3">No Invoice</th>
+                                            <th className="py-2.5 px-3">Waktu</th>
+                                            <th className="py-2.5 px-3">Pelanggan</th>
+                                            <th className="py-2.5 px-3">Tipe Order</th>
+                                            <th className="py-2.5 px-3 text-right">Total</th>
+                                            <th className="py-2.5 px-3">Payment</th>
+                                            <th className="py-2.5 px-3 text-right">Petugas</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                                         {paginatedSales.map(t => (
-                                            <tr key={t.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors group">
-                                                <td className="px-8 py-5">
-                                                    <span className="text-[11px] font-mono font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/10 px-2 py-1 rounded">
-                                                        {t.invoiceNo}
-                                                    </span>
+                                            <tr key={t.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                                                <td className="py-2.5 px-3 font-bold text-blue-600 dark:text-blue-400 tabular-nums">{t.invoiceNo}</td>
+                                                <td className="py-2.5 px-3 tabular-nums text-slate-600 dark:text-slate-300">
+                                                    {formatDate(t.date)} <span className="text-[11px] text-slate-400">{new Date(t.date || t.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
                                                 </td>
-                                                <td className="px-8 py-5">
-                                                    <div className="flex flex-col">
-                                                        <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase">{formatDate(t.date)}</span>
-                                                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-1">{new Date(t.date || t.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
-                                                    </div>
-                                                </td>
-                                                <td className="px-8 py-5">
-                                                    <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-tight">{t.customerName || 'Pelanggan Umum'}</span>
-                                                </td>
-                                                <td className="px-8 py-5">
-                                                    <span className="px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-100 dark:border-slate-700">
+                                                <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{t.customerName || 'Pelanggan Umum'}</td>
+                                                <td className="py-2.5 px-3">
+                                                    <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300 uppercase">
                                                         {(() => {
                                                             const tLower = (t.type || '').toLowerCase();
                                                             if (tLower === 'service' || tLower === 'fotocopy') return 'Cetak';
@@ -751,26 +752,18 @@ export default function ReportsPage({ user }) {
                                                         })()}
                                                     </span>
                                                 </td>
-                                                <td className="px-8 py-5 text-right">
-                                                    <span className="text-[11px] font-black text-emerald-600 italic tracking-tighter">{formatRupiah(t.total)}</span>
-                                                </td>
-                                                <td className="px-8 py-5">
-                                                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">{t.paymentType || t.paymentMethod}</span>
-                                                </td>
-                                                <td className="px-8 py-5 text-right">
-                                                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t.userName}</span>
-                                                </td>
+                                                <td className="py-2.5 px-3 text-right font-bold text-emerald-600 tabular-nums">{formatRupiah(t.total)}</td>
+                                                <td className="py-2.5 px-3 text-[11px] font-semibold text-slate-500 uppercase">{t.paymentType || t.paymentMethod}</td>
+                                                <td className="py-2.5 px-3 text-right text-[11px] text-slate-500">{t.userName}</td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                                 {transactions.length === 0 && (
-                                    <div className="py-24 text-center">
-                                        <FiShoppingCart size={48} className="mx-auto mb-4 text-slate-200" />
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest italic">Belum ada data transaksi di periode ini</p>
-                                    </div>
+                                    <div className="py-10 text-center text-slate-400 text-xs">Belum ada data transaksi di periode ini</div>
                                 )}
                             </div>
+                            )}
                             {renderPagination('sales', transactions.length)}
                         </div>
                     </div>
@@ -859,96 +852,97 @@ export default function ReportsPage({ user }) {
             {/* ============ PRODUCT REPORT ============ */}
             {activeTab === 'products' && (
                 <>
-                    <div className="space-y-8 slide-in-from-bottom-4 duration-500 print:hidden">
-                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+                    <div className="space-y-4 print:hidden">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 tabular-nums">
                             {[
-                                { label: 'Inventory SKU', value: allProducts.length, icon: FiBox, color: 'blue', sub: 'Total Types' },
-                                { label: 'Inventory Value', value: formatRupiah(totalStockValue), icon: FiDollarSign, color: 'emerald', sub: 'Calculated Cost' },
-                                { label: 'Low Stocks', value: lowStockProducts.length, icon: FiAlertTriangle, color: lowStockProducts.length > 0 ? 'rose' : 'slate', sub: 'Immediate Action' },
-                                { label: 'Active SKUs', value: productSales.length, icon: FiTrendingUp, color: 'indigo', sub: 'Conversion Rate' },
+                                { label: 'Inventory SKU', value: allProducts.length, icon: FiBox, bg: 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' },
+                                { label: 'Inventory Value', value: formatRupiah(totalStockValue), icon: FiDollarSign, bg: 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600' },
+                                { label: 'Low Stocks', value: lowStockProducts.length, icon: FiAlertTriangle, bg: lowStockProducts.length > 0 ? 'bg-rose-50 dark:bg-rose-900/20 text-rose-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-500' },
+                                { label: 'Active SKUs', value: productSales.length, icon: FiTrendingUp, bg: 'bg-sky-50 dark:bg-sky-900/20 text-sky-600' },
                             ].map((s, i) => (
-                                <div key={i} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm group">
-                                    <div className="flex justify-between items-start mb-4">
-                                        <div className={`p-4 rounded-2xl ${s.color === 'blue' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' :
-                                            s.color === 'emerald' ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600' :
-                                                s.color === 'rose' ? 'bg-rose-50 dark:bg-rose-900/20 text-rose-600' :
-                                                    'bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600'
-                                            }`}>
-                                            <s.icon className="text-xl" />
-                                        </div>
-                                        <span className="text-[9px] font-black text-slate-300 uppercase tracking-widest">{s.sub}</span>
+                                <div key={i} className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center gap-3">
+                                    <div className={`p-2.5 rounded-lg shrink-0 ${s.bg}`}><s.icon size={16} /></div>
+                                    <div className="min-w-0">
+                                        <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider truncate">{s.label}</p>
+                                        <p className="text-lg font-extrabold text-slate-900 dark:text-white truncate">{s.value}</p>
                                     </div>
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 opacity-75">{s.label}</p>
-                                    <p className="text-2xl font-black text-slate-900 dark:text-white italic tracking-tighter leading-none">{s.value}</p>
                                 </div>
                             ))}
                         </div>
 
-                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                            {/* Best Selling */}
-                            <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden h-fit">
-                                <div className="p-8 border-b border-slate-100 dark:border-slate-800 bg-amber-50/30 dark:bg-amber-900/10">
-                                    <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-3">
-                                        <div className="size-2 bg-amber-500 rounded-full animate-pulse"></div>
-                                        🏆 Hot Items / Top 10 Sales
-                                    </h3>
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                            <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden h-fit">
+                                <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-amber-50/40 dark:bg-amber-900/10">
+                                    <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">Top 10 Produk Terlaris</h3>
                                 </div>
-                                <div className="divide-y divide-slate-50 dark:divide-slate-800">
+                                <div className="divide-y divide-slate-100 dark:divide-slate-800">
                                     {productSales.slice(0, 10).map((ps, i) => (
-                                        <div key={i} className="px-8 py-5 flex items-center justify-between hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                                            <div className="flex items-center gap-4">
-                                                <span className="text-xs font-black text-slate-300 w-4">{i + 1}</span>
-                                                <div>
-                                                    <p className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-tight">{ps.name}</p>
-                                                    <p className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-widest">{ps.qty} units moved</p>
+                                        <div key={i} className="px-4 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <span className="text-xs font-bold text-slate-400 w-4 tabular-nums">{i + 1}.</span>
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{ps.name}</p>
+                                                    <p className="text-[11px] text-slate-500 tabular-nums">{ps.qty} unit terjual</p>
                                                 </div>
                                             </div>
-                                            <span className="text-[11px] font-black text-emerald-600 italic">{formatRupiah(ps.revenue)}</span>
+                                            <span className="text-xs font-bold text-emerald-600 tabular-nums shrink-0">{formatRupiah(ps.revenue)}</span>
                                         </div>
                                     ))}
                                 </div>
                             </div>
 
-                            {/* Inventory Pulse */}
-                            <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden print:hidden">
-                                <div className="p-8 border-b border-slate-100 dark:border-slate-800 print:hidden">
-                                    <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-3">
-                                        <FiActivity className="text-blue-600" />
-                                        Database Master SKU ({allProducts.length})
+                            <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden print:hidden">
+                                <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30">
+                                    <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
+                                        <FiActivity className="text-blue-600" /> Database Master SKU ({allProducts.length})
                                     </h3>
                                 </div>
-                                <div className="overflow-auto">
-                                    <table className="w-full text-left">
+                                {viewMode === 'card' ? (
+                                    <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        {paginatedProducts.map(p => (
+                                            <div key={p.id} className="bg-slate-50/70 dark:bg-slate-900/50 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3 flex flex-col justify-between gap-2">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div className="min-w-0">
+                                                        <span className="text-[10px] font-semibold text-slate-400 tabular-nums block">{p.code}</span>
+                                                        <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{p.name}</h4>
+                                                    </div>
+                                                    <span className={`text-xs font-bold tabular-nums shrink-0 ${p.stock <= (p.minStock || 0) ? 'text-rose-600' : 'text-slate-800 dark:text-white'}`}>
+                                                        {p.stock} <span className="text-[10px] text-slate-400 font-normal">{p.unit}</span>
+                                                    </span>
+                                                </div>
+                                                <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs">
+                                                    <span className="text-[11px] text-slate-400">Valuasi</span>
+                                                    <span className="font-bold text-blue-600 tabular-nums">{formatRupiah(p.sellPrice * p.stock)}</span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left border-collapse">
                                         <thead>
-                                            <tr className="text-[10px] font-black uppercase tracking-widest text-slate-400 bg-slate-50/50 dark:bg-slate-800/30">
-                                                <th className="px-8 py-5">Kode / SKU</th>
-                                                <th className="px-8 py-5">Nama Produk</th>
-                                                <th className="px-8 py-5 text-right">Stok</th>
-                                                <th className="px-8 py-5 text-right">Valuation</th>
+                                            <tr className="text-[11px] font-bold uppercase tracking-wider text-slate-500 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
+                                                <th className="py-2.5 px-3">Kode</th>
+                                                <th className="py-2.5 px-3">Nama Produk</th>
+                                                <th className="py-2.5 px-3 text-right">Stok</th>
+                                                <th className="py-2.5 px-3 text-right">Valuasi</th>
                                             </tr>
                                         </thead>
-                                        <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs tabular-nums">
                                             {paginatedProducts.map(p => (
-                                                <tr key={p.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors">
-                                                    <td className="px-8 py-5">
-                                                        <span className="text-[10px] font-mono font-bold text-slate-500 uppercase">{p.code}</span>
+                                                <tr key={p.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                                                    <td className="py-2.5 px-3 text-slate-500 font-semibold">{p.code}</td>
+                                                    <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">{p.name}</td>
+                                                    <td className={`py-2.5 px-3 text-right font-bold ${p.stock <= (p.minStock || 0) ? 'text-rose-600' : 'text-slate-800 dark:text-white'}`}>
+                                                        {p.stock} <span className="text-[11px] text-slate-400 font-normal">{p.unit}</span>
                                                     </td>
-                                                    <td className="px-8 py-5">
-                                                        <p className="text-[11px] font-black text-slate-900 dark:text-white uppercase">{p.name}</p>
-                                                    </td>
-                                                    <td className="px-8 py-5 text-right">
-                                                        <span className={`text-[11px] font-black ${p.stock <= (p.minStock || 0) ? 'text-rose-600' : 'text-slate-900 dark:text-white'}`}>
-                                                            {p.stock} <span className="text-[9px] font-bold text-slate-400 uppercase ml-1">{p.unit}</span>
-                                                        </span>
-                                                    </td>
-                                                    <td className="px-8 py-5 text-right">
-                                                        <span className="text-[11px] font-black text-blue-600 italic">{formatRupiah(p.sellPrice * p.stock)}</span>
-                                                    </td>
+                                                    <td className="py-2.5 px-3 text-right font-bold text-blue-600">{formatRupiah(p.sellPrice * p.stock)}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
                                     </table>
                                 </div>
+                                )}
                                 {renderPagination('products', allProducts.length)}
                             </div>
                         </div>
@@ -1000,65 +994,80 @@ export default function ReportsPage({ user }) {
 
             {/* ============ STOCK MOVEMENTS REPORT ============ */}
             {activeTab === 'movements' && (
-                <div className="space-y-8 slide-in-from-bottom-4 duration-500">
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden print:hidden">
-                        <div className="p-8 border-b border-slate-100 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-800/20 flex justify-between items-center print:hidden">
-                            <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-3">
-                                <div className="size-3 bg-blue-500 rounded-full"></div>
+                <div className="space-y-4">
+                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden print:hidden">
+                        <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30">
+                            <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                                 Log Mutasi Stok ({stockMovements.length})
                             </h3>
                         </div>
-                        <div className="overflow-auto print:overflow-visible">
-                            <table className="w-full text-left print:text-[11px]">
+                        {viewMode === 'card' ? (
+                            <div className="p-3.5">
+                                {stockMovements.length === 0 ? (
+                                    <div className="py-10 text-center text-slate-400 text-xs">Belum ada data mutasi stok</div>
+                                ) : (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                                        {paginatedMovements.map((sm, i) => (
+                                            <div key={sm.id || i} className="bg-slate-50/70 dark:bg-slate-900/50 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 flex flex-col justify-between gap-2">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div className="min-w-0">
+                                                        <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{sm.product_name}</h4>
+                                                        <span className="text-[10px] text-slate-400 tabular-nums">{sm.product_code}</span>
+                                                    </div>
+                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${sm.type === 'in' ? 'bg-emerald-50 text-emerald-700' : sm.type === 'out' ? 'bg-rose-50 text-rose-700' : 'bg-blue-50 text-blue-700'}`}>
+                                                        {sm.type === 'in' ? 'Masuk' : sm.type === 'out' ? 'Keluar' : 'Penyesuaian'}
+                                                    </span>
+                                                </div>
+                                                <p className="text-[11px] text-slate-500 line-clamp-2">{sm.notes || sm.reference || '-'}</p>
+                                                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs tabular-nums">
+                                                    <span className="text-[11px] text-slate-400">{formatDate(sm.date)} · {new Date(sm.date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
+                                                    <span className="font-bold text-slate-900 dark:text-white">{sm.qty} {sm.unit}</span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        ) : (
+                        <div className="overflow-x-auto print:overflow-visible">
+                            <table className="w-full text-left border-collapse">
                                 <thead>
-                                    <tr className="text-[10px] font-black uppercase tracking-widest text-slate-400 bg-slate-50/50 dark:bg-slate-800/30 print:bg-slate-50 print:text-black">
-                                        <th className="px-8 py-5">Waktu</th>
-                                        <th className="px-8 py-5">Produk</th>
-                                        <th className="px-8 py-5">Tipe</th>
-                                        <th className="px-8 py-5 text-right">Qty</th>
-                                        <th className="px-8 py-5">Referensi</th>
-                                        <th className="px-8 py-5">Catatan</th>
+                                    <tr className="text-[11px] font-bold uppercase tracking-wider text-slate-500 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
+                                        <th className="py-2.5 px-3">Waktu</th>
+                                        <th className="py-2.5 px-3">Produk</th>
+                                        <th className="py-2.5 px-3">Tipe</th>
+                                        <th className="py-2.5 px-3 text-right">Qty</th>
+                                        <th className="py-2.5 px-3">Referensi</th>
+                                        <th className="py-2.5 px-3">Catatan</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                                     {paginatedMovements.map((sm, i) => (
-                                        <tr key={sm.id || i} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors">
-                                            <td className="px-8 py-5">
-                                                <div className="flex flex-col">
-                                                    <span className="text-[11px] font-black text-slate-900 dark:text-white uppercase">{formatDate(sm.date)}</span>
-                                                    <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-1">{new Date(sm.date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
-                                                </div>
+                                        <tr key={sm.id || i} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                                            <td className="py-2.5 px-3 tabular-nums text-slate-600 dark:text-slate-300">
+                                                {formatDate(sm.date)} <span className="text-[11px] text-slate-400">{new Date(sm.date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
                                             </td>
-                                            <td className="px-8 py-5">
-                                                <div className="flex flex-col">
-                                                    <span className="text-[11px] font-black text-slate-900 dark:text-white">{sm.product_name}</span>
-                                                    <span className="text-[9px] font-mono text-slate-400">{sm.product_code}</span>
-                                                </div>
+                                            <td className="py-2.5 px-3">
+                                                <p className="font-bold text-slate-900 dark:text-white">{sm.product_name}</p>
+                                                <p className="text-[11px] text-slate-400">{sm.product_code}</p>
                                             </td>
-                                            <td className="px-8 py-5">
-                                                <span className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest ${sm.type === 'in' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' :
-                                                    sm.type === 'out' ? 'bg-rose-50 text-rose-600 border border-rose-100' :
-                                                        'bg-blue-50 text-blue-600 border border-blue-100'
-                                                    }`}>
+                                            <td className="py-2.5 px-3">
+                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${sm.type === 'in' ? 'bg-emerald-50 text-emerald-700' : sm.type === 'out' ? 'bg-rose-50 text-rose-700' : 'bg-blue-50 text-blue-700'}`}>
                                                     {sm.type === 'in' ? 'Masuk' : sm.type === 'out' ? 'Keluar' : 'Penyesuaian'}
                                                 </span>
                                             </td>
-                                            <td className="px-8 py-5 text-right">
-                                                <span className="text-[11px] font-black text-slate-900 dark:text-white italic">{sm.qty} {sm.unit}</span>
-                                            </td>
-                                            <td className="px-8 py-5 text-[10px] font-bold text-slate-500">{sm.reference || '-'}</td>
-                                            <td className="px-8 py-5 text-[10px] text-slate-400 italic">{sm.notes || '-'}</td>
+                                            <td className="py-2.5 px-3 text-right font-bold tabular-nums">{sm.qty} {sm.unit}</td>
+                                            <td className="py-2.5 px-3 text-slate-500">{sm.reference || '-'}</td>
+                                            <td className="py-2.5 px-3 text-slate-400">{sm.notes || '-'}</td>
                                         </tr>
                                     ))}
                                 </tbody>
                             </table>
                             {stockMovements.length === 0 && (
-                                <div className="py-24 text-center">
-                                    <FiActivity size={48} className="mx-auto mb-4 text-slate-200" />
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest italic">Belum ada data mutasi stok</p>
-                                </div>
+                                <div className="py-10 text-center text-slate-400 text-xs">Belum ada data mutasi stok</div>
                             )}
                         </div>
+                        )}
                         {renderPagination('movements', stockMovements.length)}
                     </div>
 
@@ -1115,76 +1124,84 @@ export default function ReportsPage({ user }) {
             {
                 activeTab === 'customers' && (
                     <>
-                        <div className="space-y-8 slide-in-from-bottom-4 duration-500 print:hidden">
-                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+                        <div className="space-y-4 print:hidden">
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 tabular-nums">
                                 {[
-                                    { label: 'Verified Partners', value: allCustomers.length, icon: FiUsers, color: 'blue', sub: 'Client Database' },
-                                    { label: 'Accumulated Spend', value: formatRupiah(allCustomers.reduce((s, c) => s + Number(c.totalSpend || 0), 0)), icon: FiDollarSign, color: 'emerald', sub: 'Lifetime Value' },
-                                    { label: 'Service Volume', value: allCustomers.reduce((s, c) => s + Number(c.totalTrx || 0), 0), icon: FiShoppingCart, color: 'indigo', sub: 'Repeat Orders' },
-                                    { label: 'Corporate Accounts', value: allCustomers.filter(c => c.type === 'corporate').length, icon: FiPieChart, color: 'amber', sub: 'B2B Segment' },
+                                    { label: 'Verified Partners', value: allCustomers.length, icon: FiUsers, bg: 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' },
+                                    { label: 'Accumulated Spend', value: formatRupiah(allCustomers.reduce((s, c) => s + Number(c.totalSpend || 0), 0)), icon: FiDollarSign, bg: 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600' },
+                                    { label: 'Service Volume', value: allCustomers.reduce((s, c) => s + Number(c.totalTrx || 0), 0), icon: FiShoppingCart, bg: 'bg-sky-50 dark:bg-sky-900/20 text-sky-600' },
+                                    { label: 'Corporate Accounts', value: allCustomers.filter(c => c.type === 'corporate').length, icon: FiPieChart, bg: 'bg-amber-50 dark:bg-amber-900/20 text-amber-600' },
                                 ].map((s, i) => (
-                                    <div key={i} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm group">
-                                        <div className="flex justify-between items-start mb-4">
-                                            <div className={`p-4 rounded-2xl ${s.color === 'blue' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' :
-                                                s.color === 'emerald' ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600' :
-                                                    s.color === 'indigo' ? 'bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600' :
-                                                        'bg-amber-50 dark:bg-amber-900/20 text-amber-600'
-                                                }`}>
-                                                <s.icon className="text-xl" />
-                                            </div>
-                                            <span className="text-[9px] font-black text-slate-300 uppercase tracking-widest">{s.sub}</span>
+                                    <div key={i} className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center gap-3">
+                                        <div className={`p-2.5 rounded-lg shrink-0 ${s.bg}`}><s.icon size={16} /></div>
+                                        <div className="min-w-0">
+                                            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider truncate">{s.label}</p>
+                                            <p className="text-lg font-extrabold text-slate-900 dark:text-white truncate">{s.value}</p>
                                         </div>
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 opacity-75">{s.label}</p>
-                                        <p className="text-2xl font-black text-slate-900 dark:text-white italic tracking-tighter leading-none">{s.value}</p>
                                     </div>
                                 ))}
                             </div>
 
-                            <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden print:hidden">
-                                <div className="p-8 border-b border-slate-100 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-800/20 print:hidden">
-                                    <h3 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-3">
-                                        <div className="size-3 bg-emerald-500 rounded-full"></div>
-                                        Strategic Account Analysis ({allCustomers.length})
+                            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden print:hidden">
+                                <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30">
+                                    <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                                        Analisis Pelanggan ({allCustomers.length})
                                     </h3>
                                 </div>
-                                <div className="overflow-auto">
-                                    <table className="w-full text-left">
+                                {viewMode === 'card' ? (
+                                    <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                                        {paginatedCustomers.map(c => (
+                                            <div key={c.id} className="bg-slate-50/70 dark:bg-slate-900/50 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 flex flex-col justify-between gap-2.5">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div className="min-w-0">
+                                                        <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{c.name}</h4>
+                                                        <p className="text-[11px] text-slate-400 truncate">{c.company || 'Private Client'}</p>
+                                                    </div>
+                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${c.type === 'corporate' ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-600' : 'bg-blue-50 dark:bg-blue-900/20 text-blue-600'}`}>
+                                                        {c.type}
+                                                    </span>
+                                                </div>
+                                                <p className="text-xs text-slate-500 tabular-nums">{c.phone || '-'}</p>
+                                                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs tabular-nums">
+                                                    <span className="font-bold text-slate-700 dark:text-slate-200">{c.totalTrx || 0} Trx</span>
+                                                    <span className="font-bold text-emerald-600">{formatRupiah(c.totalSpend || 0)}</span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left border-collapse">
                                         <thead>
-                                            <tr className="text-[10px] font-black uppercase tracking-widest text-slate-400 bg-slate-50/50 dark:bg-slate-800/30">
-                                                <th className="px-8 py-5">Nama Partner</th>
-                                                <th className="px-8 py-5">Contact</th>
-                                                <th className="px-8 py-5">Category</th>
-                                                <th className="px-8 py-5 text-right">Transactions</th>
-                                                <th className="px-8 py-5 text-right">Revenue Contribution</th>
+                                            <tr className="text-[11px] font-bold uppercase tracking-wider text-slate-500 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
+                                                <th className="py-2.5 px-3">Nama Pelanggan</th>
+                                                <th className="py-2.5 px-3">Kontak</th>
+                                                <th className="py-2.5 px-3">Kategori</th>
+                                                <th className="py-2.5 px-3 text-right">Transaksi</th>
+                                                <th className="py-2.5 px-3 text-right">Total Belanja</th>
                                             </tr>
                                         </thead>
-                                        <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs tabular-nums">
                                             {paginatedCustomers.map(c => (
-                                                <tr key={c.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors">
-                                                    <td className="px-8 py-5">
-                                                        <p className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-tight">{c.name}</p>
-                                                        <p className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-widest">{c.company || 'Private Client'}</p>
+                                                <tr key={c.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                                                    <td className="py-2.5 px-3">
+                                                        <p className="font-bold text-slate-900 dark:text-white">{c.name}</p>
+                                                        <p className="text-[11px] text-slate-400">{c.company || 'Private Client'}</p>
                                                     </td>
-                                                    <td className="px-8 py-5">
-                                                        <span className="text-[10px] font-mono font-bold text-slate-500">{c.phone || '-'}</span>
-                                                    </td>
-                                                    <td className="px-8 py-5">
-                                                        <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border ${c.type === 'corporate' ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-600 border-amber-100' : 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 border-blue-100'
-                                                            }`}>
+                                                    <td className="py-2.5 px-3 text-slate-500">{c.phone || '-'}</td>
+                                                    <td className="py-2.5 px-3">
+                                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${c.type === 'corporate' ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-600' : 'bg-blue-50 dark:bg-blue-900/20 text-blue-600'}`}>
                                                             {c.type}
                                                         </span>
                                                     </td>
-                                                    <td className="px-8 py-5 text-right">
-                                                        <span className="text-[11px] font-black text-slate-900 dark:text-white italic tracking-tighter">{c.totalTrx || 0} Trx</span>
-                                                    </td>
-                                                    <td className="px-8 py-5 text-right">
-                                                        <span className="text-[11px] font-black text-emerald-600 italic tracking-tighter">{formatRupiah(c.totalSpend || 0)}</span>
-                                                    </td>
+                                                    <td className="py-2.5 px-3 text-right font-bold">{c.totalTrx || 0} Trx</td>
+                                                    <td className="py-2.5 px-3 text-right font-bold text-emerald-600">{formatRupiah(c.totalSpend || 0)}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
                                     </table>
                                 </div>
+                                )}
                                 {renderPagination('customers', allCustomers.length)}
                             </div>
                         </div>
@@ -1244,20 +1261,13 @@ export default function ReportsPage({ user }) {
                 )
             }
 
-            {/* Legend / Status Footer print-hide */}
-            <div className="flex flex-col sm:flex-row justify-between items-center bg-slate-900 p-6 rounded-4xl gap-4 print:hidden">
-                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] italic">Intelligence Reporting Core V4.2 — All metrics are reconciled with live database logs</p>
-                <div className="flex items-center gap-6">
-                    <div className="flex items-center gap-2">
-                        <div className="size-1.5 bg-emerald-500 rounded-full animate-pulse"></div>
-                        <span className="text-[9px] font-black text-emerald-500 uppercase tracking-widest">Active</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <div className="size-1.5 bg-blue-500 rounded-full"></div>
-                        <span className="text-[9px] font-black text-blue-500 uppercase tracking-widest">Secured</span>
-                    </div>
-                </div>
+            {/* Footer */}
+            <div className="flex flex-wrap justify-between items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-2.5 rounded-xl gap-2 text-[11px] text-slate-500 dark:text-slate-400 print:hidden shadow-xs">
+                <span>Intelligence Reporting Core V4.2 • Reconciled with live database</span>
+                <span className="inline-flex items-center gap-1.5 text-emerald-400 font-semibold">
+                    <span className="size-1.5 bg-emerald-500 rounded-full animate-pulse" /> Active & Secured
+                </span>
             </div>
-        </div >
+        </div>
     );
 }

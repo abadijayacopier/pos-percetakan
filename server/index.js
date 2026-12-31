@@ -2,28 +2,44 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
+const multer = require('multer');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
-const { testConnection, initSqlite, currentMode, currentDbType } = require('./config/database');
+const { testConnection } = require('./config/database');
 require('./config/firebase');
 const licenseGuard = require('./middleware/licenseGuard');
 
 const app = express();
+const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
-// Global Error Handlers to prevent crash
-process.on('unhandledRejection', (reason, promise) => {
-    console.error('Unhandled Rejection at:', promise, 'reason:', reason);
-});
+// Global Error Handlers to prevent crash (disabled in test runner so failures surface cleanly)
+if (!isTestEnv) {
+    process.on('unhandledRejection', (reason, promise) => {
+        console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+    });
 
-process.on('uncaughtException', (err) => {
-    console.error('Uncaught Exception thrown:', err);
-});
+    process.on('uncaughtException', (err) => {
+        console.error('Uncaught Exception thrown:', err);
+    });
+}
 
 const PORT = process.env.PORT || 5001;
 
-// Middleware - CORS
+// Middleware - CORS (supports comma-separated CORS_ORIGIN + Capacitor Android/iOS origins)
+const defaultCapacitorOrigins = ['https://localhost', 'http://localhost', 'capacitor://localhost'];
+const configuredOrigins = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+const allowedOrigins = Array.from(new Set([...configuredOrigins, ...defaultCapacitorOrigins]));
+
 const corsOptions = {
     origin: process.env.NODE_ENV === 'production'
-        ? [process.env.CORS_ORIGIN || 'http://localhost'].filter(Boolean)
+        ? (origin, callback) => {
+            if (!origin || allowedOrigins.includes(origin)) {
+                return callback(null, true);
+            }
+            return callback(new Error(`Origin ${origin} not allowed by CORS`));
+        }
         : true, // Allow all in development
     credentials: true
 };
@@ -39,10 +55,12 @@ app.use(dbMiddleware);
 app.use(licenseGuard);
 
 // Request Logger
-app.use((req, res, next) => {
-    console.log(`[${new Date().toLocaleTimeString()}] ${req.method} ${req.url}`);
-    next();
-});
+if (!isTestEnv) {
+    app.use((req, res, next) => {
+        console.log(`[${new Date().toLocaleTimeString()}] ${req.method} ${req.url}`);
+        next();
+    });
+}
 
 app.use('/uploads', express.static(path.join(__dirname, 'public/uploads')));
 
@@ -57,14 +75,14 @@ app.use('/api/service', require('./routes/service'));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/products', require('./routes/products'));
 app.use('/api/transactions', require('./routes/transactions'));
+app.use('/api/shifts', require('./routes/shifts'));
 app.use('/api/dashboard', require('./routes/dashboard'));
-app.use('/api/print-orders', require('./routes/printing'));
 app.use('/api/customers', require('./routes/customers'));
 app.use('/api/finance', require('./routes/finance'));
 app.use('/api/suppliers', require('./routes/suppliers'));
 app.use('/api/print', require('./routes/print'));
 app.use('/api/materials', require('./routes/materials'));
-app.use('/api/orders', require('./routes/orders'));
+app.use('/api/machines', require('./routes/machines'));
 app.use('/api/design-logs', require('./routes/design-logs'));
 app.use('/api/offset-orders', require('./routes/offset_orders'));
 app.use('/api/spk', require('./routes/spk'));
@@ -79,14 +97,14 @@ app.use('/api/qris', require('./routes/qris'));
 // Increase event listener limit to prevent MaxListenersExceededWarning
 require('events').EventEmitter.defaultMaxListeners = 20;
 
-app.use('/api/dp-tasks', require('./routes/dp_tasks'));
-app.use('/api/dp_tasks', require('./routes/dp_tasks')); // Alias for underscore
+const dpTasksRouter = require('./routes/dp_tasks');
+app.use('/api/dp-tasks', dpTasksRouter);
+app.use('/api/dp_tasks', dpTasksRouter); // Backwards-compatible alias
 app.use('/api/handovers', require('./routes/handovers'));
 app.use('/api/reports', require('./routes/reports'));
 app.use('/api/employees', require('./routes/employees'));
 app.use('/api/payroll', require('./routes/payroll'));
-app.use(process.env.NODE_ENV === 'production' ? '/api/health' : '/api/health', require('./routes/health'));
-app.use('/api/activity-logs', require('./routes/activity-logs'));
+app.use('/api/health', require('./routes/health'));
 
 // SaaS & Platform Management
 app.use('/api/super-auth', require('./routes/super-auth'));
@@ -102,12 +120,37 @@ if (fs.existsSync(clientDistPath)) {
         if (req.path.startsWith('/api/')) return next();
         res.sendFile(path.join(clientDistPath, 'index.html'));
     });
-    console.log('📦 Serving frontend from:', clientDistPath);
+    if (!isTestEnv) {
+        console.log('📦 Serving frontend from:', clientDistPath);
+    }
 } else {
     app.get('/', (req, res) => {
         res.json({ message: 'POS Abadi Jaya API is running! (Frontend not built)' });
     });
 }
+
+// Global Error Handler (Multer file upload limits & malformed JSON)
+app.use((err, req, res, next) => {
+    if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+            return res.status(413).json({
+                error: 'Ukuran file terlalu besar',
+                message: 'Ukuran file melebihi batas maksimal yang diizinkan'
+            });
+        }
+        return res.status(400).json({
+            error: 'Upload file gagal',
+            message: err.message
+        });
+    }
+    if (err && err.type === 'entity.parse.failed') {
+        return res.status(400).json({
+            error: 'Format JSON tidak valid',
+            message: err.message
+        });
+    }
+    return next(err);
+});
 
 const startServer = async () => {
     // 1. Run Database Migrations (Auto-Heal & Auto-Patch)
@@ -117,9 +160,9 @@ const startServer = async () => {
     // Test koneksi database saat start
     await testConnection();
 
-    app.listen(PORT, () => {
+    return app.listen(PORT, () => {
         console.log(`🚀 Server backend berjalan di http://localhost:${PORT}`);
-        
+
         // Start Telegram Bot Polling (Interactive Commands)
         try {
             const { startPolling } = require('./utils/telegramBot');
@@ -138,5 +181,10 @@ const startServer = async () => {
     });
 };
 
+if (require.main === module && !process.env.VITEST && process.env.NODE_ENV !== 'test') {
+    startServer();
+}
 
-startServer();
+app.app = app;
+app.startServer = startServer;
+module.exports = app;

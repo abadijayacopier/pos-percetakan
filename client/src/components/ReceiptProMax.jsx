@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import { useId } from 'react';
 
 const DotMatrixLayout = ({ receiptData, printSettings, formatCurrency, safeDate }) => {
     const items = receiptData.items || [];
     const paperSize = printSettings.paperSize || 'standard';
-    const printId = useMemo(() => `dot-matrix-print-${Math.random().toString(36).substr(2, 9)}`, []);
+    const uid = useId().replace(/:/g, '');
+    const printId = `dot-matrix-print-${uid}`;
 
     // Define dimensions based on paperSize
     const dims = {
@@ -202,7 +203,8 @@ const DotMatrixLayout = ({ receiptData, printSettings, formatCurrency, safeDate 
 
 const InvoiceLayout = ({ receiptData, printSettings, formatCurrency, safeDate }) => {
     const items = receiptData.items || [];
-    const printId = useMemo(() => `invoice-print-${Math.random().toString(36).substr(2, 9)}`, []);
+    const uid = useId().replace(/:/g, '');
+    const printId = `invoice-print-${uid}`;
     
     const paperSize = printSettings.paperSize || 'A4';
     const dims = {

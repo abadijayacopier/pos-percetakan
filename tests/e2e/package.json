@@ -1,0 +1,19 @@
+{
+  "name": "pos-abadi-jaya-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "Independent Opaque-Box E2E Test Suite for POS Abadi Jaya",
+  "scripts": {
+    "test": "playwright test",
+    "test:tier0": "playwright test specs/tier0-build-startup.spec.js",
+    "test:tier1": "playwright test specs/tier1-",
+    "test:tier2": "playwright test specs/tier2-",
+    "test:tier3": "playwright test specs/tier3-",
+    "test:tier4": "playwright test specs/tier4-",
+    "test:api": "playwright test specs/tier0- specs/tier1-api- specs/tier2-api-"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0"
+  }
+}

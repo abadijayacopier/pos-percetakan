@@ -1,72 +1,73 @@
 import { FiCpu, FiMonitor, FiActivity, FiSave, FiAlertCircle } from 'react-icons/fi';
 
-export default function HardwareSettings({ 
-    fingerprintIp, 
-    setFingerprintIp, 
-    fingerprintPort, 
-    setFingerprintPort, 
-    saveSettings 
+export default function HardwareSettings({
+    fingerprintIp,
+    setFingerprintIp,
+    fingerprintPort,
+    setFingerprintPort,
+    saveSettings
 }) {
     return (
-        <div className="max-w-4xl mx-auto space-y-6 pb-12">
-            <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] shadow-xl border border-slate-200 dark:border-slate-800 p-10">
-                <div className="flex items-center gap-6 mb-10">
-                    <div className="w-20 h-20 rounded-3xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-600">
-                        <FiCpu size={40} />
+        <div className="max-w-4xl space-y-4 pb-8">
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+                <div className="flex items-center gap-3 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+                    <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+                        <FiCpu size={18} />
                     </div>
                     <div>
-                        <h3 className="text-2xl font-black text-slate-800 dark:text-white tracking-tight">Mesin Absensi Sidik Jari</h3>
-                        <p className="text-slate-500 dark:text-slate-400 font-medium">Konfigurasi koneksi ke mesin absensi Iware / ZKTeco.</p>
+                        <h3 className="text-sm font-bold text-slate-800 dark:text-white">Mesin Absensi Sidik Jari</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Konfigurasi koneksi ke mesin absensi Iware / ZKTeco.</p>
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    <div className="space-y-3">
-                        <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">IP Address Mesin</label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">IP Address Mesin</label>
                         <div className="relative">
-                            <FiMonitor className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                            <input 
-                                type="text" 
+                            <FiMonitor className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                            <input
+                                type="text"
                                 placeholder="Contoh: 192.168.1.201"
-                                className="w-full pl-12 pr-5 py-4 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all font-mono font-bold dark:text-white"
+                                className="w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-colors text-xs font-semibold tabular-nums dark:text-white"
                                 value={fingerprintIp}
                                 onChange={e => setFingerprintIp(e.target.value)}
                             />
                         </div>
-                        <p className="text-xs text-slate-400 ml-1">Pastikan komputer dan mesin dalam satu jaringan WiFi/LAN.</p>
+                        <p className="text-[11px] text-slate-400 mt-1">Pastikan komputer dan mesin dalam satu jaringan WiFi/LAN.</p>
                     </div>
-                    <div className="space-y-3">
-                        <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Port (Default: 4370)</label>
+                    <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Port (Default: 4370)</label>
                         <div className="relative">
-                            <FiActivity className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                            <input 
-                                type="number" 
-                                className="w-full pl-12 pr-5 py-4 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all font-bold dark:text-white"
+                            <FiActivity className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                            <input
+                                type="number"
+                                className="w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-colors text-xs font-semibold tabular-nums dark:text-white"
                                 value={fingerprintPort}
-                                onChange={e => setFingerprintPort(parseInt(e.target.value))}
+                                onChange={e => setFingerprintPort(parseInt(e.target.value, 10))}
                             />
                         </div>
                     </div>
                 </div>
 
-                <div className="mt-12 pt-10 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-                    <button 
+                <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+                    <button
+                        type="button"
                         onClick={saveSettings}
-                        className="flex items-center gap-3 px-10 py-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl transition-all shadow-xl shadow-indigo-200 dark:shadow-none group"
+                        className="h-9 inline-flex items-center gap-1.5 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors"
                     >
-                        <FiSave className="group-hover:scale-110 transition-transform" /> Simpan Konfigurasi Perangkat
+                        <FiSave size={14} /> Simpan Konfigurasi Perangkat
                     </button>
                 </div>
             </div>
-            
-            <div className="bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/50 rounded-3xl p-8 flex gap-6">
-                <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center text-amber-600 shrink-0">
-                    <FiAlertCircle size={24} />
+
+            <div className="bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/50 rounded-xl p-4 flex gap-3">
+                <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center text-amber-600 shrink-0">
+                    <FiAlertCircle size={16} />
                 </div>
                 <div>
-                    <h4 className="font-bold text-amber-800 dark:text-amber-400 text-lg">Penting: Pencocokan Data</h4>
-                    <p className="text-sm text-amber-700/80 dark:text-amber-500/80 mt-2 leading-relaxed">
-                        Agar data bisa ditarik secara otomatis, pastikan **NIK** di data karyawan pada aplikasi ini (SDM & Penggajian) diisi **sama persis** dengan **User ID** (Nomor Jari) yang terdaftar di mesin sidik jari Iware Anda.
+                    <h4 className="font-bold text-amber-800 dark:text-amber-400 text-xs">Penting: Pencocokan Data</h4>
+                    <p className="text-xs text-amber-700/80 dark:text-amber-500/80 mt-0.5 leading-relaxed">
+                        Agar data bisa ditarik otomatis, pastikan <strong>NIK</strong> di data karyawan (SDM &amp; Penggajian) diisi <strong>sama persis</strong> dengan <strong>User ID</strong> (Nomor Jari) di mesin sidik jari Iware Anda.
                     </p>
                 </div>
             </div>

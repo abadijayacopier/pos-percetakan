@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">POS Abadi Jaya</string>
+    <string name="title_activity_main">POS Abadi Jaya</string>
+    <string name="package_name">com.abadijaya.pos</string>
+    <string name="custom_url_scheme">com.abadijaya.pos</string>
+</resources>

@@ -1,0 +1,12 @@
+{
+  "appId": "com.abadijaya.pos",
+  "appName": "POS Abadi Jaya",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

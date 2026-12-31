@@ -1,76 +1,107 @@
-import React from 'react';
-import { FiHome, FiCreditCard, FiList, FiGrid, FiUser, FiCode } from 'react-icons/fi';
-import { motion } from 'framer-motion';
+import { motion as Motion, useReducedMotion } from 'framer-motion';
+import {
+    Cpu,
+    CreditCard,
+    Home,
+    Layers,
+    ListOrdered,
+    Package,
+    Printer,
+    ShoppingCart,
+    User,
+    Users,
+    Wrench,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
-export default function BottomNav({ activePage, onNavigate }) {
-    const { user } = useAuth();
+const CANDIDATE_ITEMS = [
+    { id: 'dashboard', label: 'Beranda', icon: Home, roles: ['admin', 'pemilik', 'kasir', 'operator', 'desainer', 'teknisi'] },
+    { id: 'pos', label: 'Kasir', icon: ShoppingCart, roles: ['admin', 'pemilik', 'kasir'] },
+    { id: 'service', label: 'Service', icon: Wrench, roles: ['admin', 'pemilik', 'teknisi'] },
+    { id: 'spk-list', label: 'SPK', icon: Layers, roles: ['admin', 'pemilik', 'operator', 'desainer'] },
+    { id: 'inventory', label: 'ATK', icon: Package, roles: ['admin', 'pemilik', 'operator'] },
+    { id: 'digital-printing', label: 'Cetak', icon: Printer, roles: ['admin', 'pemilik', 'operator', 'desainer'] },
+    { id: 'production-queue', label: 'Antrean', icon: ListOrdered, roles: ['admin', 'pemilik', 'operator', 'desainer', 'teknisi'] },
+    { id: 'kasir-payment', label: 'Bayar', icon: CreditCard, roles: ['admin', 'pemilik', 'kasir'] },
+    { id: 'customers', label: 'Pelanggan', icon: Users, roles: ['admin', 'pemilik', 'kasir'] },
+    { id: 'machines', label: 'Mesin', icon: Cpu, roles: ['admin', 'pemilik', 'teknisi'] },
+    { id: 'profile', label: 'Profil', icon: User, roles: ['admin', 'pemilik', 'kasir', 'operator', 'desainer', 'teknisi'] },
+];
 
-    // Customize items based on role if needed, but these are generally safe for kasir/admin
-    const items = [
-        { id: 'dashboard', label: 'Beranda', icon: <FiHome size={22} /> },
-        { id: 'pos', label: 'Kasir', icon: <FiCreditCard size={22} /> },
-        { id: 'spk-list', label: 'Daftar SPK', icon: <FiList size={22} /> },
-        { id: 'inventory', label: 'Data ATK', icon: <FiGrid size={22} /> },
-        { id: 'profile', label: 'Profil Saya', icon: <FiUser size={22} /> },
-    ];
+export default function BottomNav({ activePage, onNavigate }) {
+    const { user, hasAccess } = useAuth();
+    const prefersReduced = useReducedMotion();
+    const userRole = user?.role ? String(user.role).toLowerCase() : '';
+
+    const authorized = CANDIDATE_ITEMS.filter((item) => hasAccess(item.roles));
+    const homeItem = authorized.find((i) => i.id === 'dashboard');
+    const profileItem = authorized.find((i) => i.id === 'profile');
+    const middleItems = authorized.filter((i) => i.id !== 'dashboard' && i.id !== 'profile').slice(0, 3);
+    const items = [homeItem, ...middleItems, profileItem].filter(Boolean);
+
+    const handlePress = (id) => {
+        if (id === 'dashboard') {
+            if (userRole === 'desainer') {
+                onNavigate('dashboard-desainer');
+                return;
+            }
+            if (userRole === 'teknisi') {
+                onNavigate('dashboard-teknisi');
+                return;
+            }
+        }
+        onNavigate(id);
+    };
 
     return (
-        <div className="md:hidden print:hidden fixed bottom-6 left-6 right-6 bg-white/40 dark:bg-slate-900/40 backdrop-blur-2xl border border-white/40 dark:border-slate-800/40 flex justify-around items-end px-2 pt-2 pb-safe z-[90] shadow-premium rounded-[32px]">
-            {/* Developer Floating Tag */}
-            <div className="absolute -top-10 left-0 right-0 text-center opacity-60 pointer-events-none">
-                <div className="flex items-center justify-center gap-1.5">
-                    <FiCode className="text-slate-500 dark:text-slate-400" size={10} />
-                    <p className="text-[8px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Developed by SUPRIYANTO</p>
-                </div>
-                <p className="text-[10px] font-bold text-blue-600 dark:text-blue-400 mt-0.5">0856-5562-0979</p>
-            </div>
-            {items.map(item => {
-                // Profile tab should highlight when on settings page
-                const isActive = item.id === 'profile'
-                    ? activePage === 'settings'
-                    : activePage === item.id;
+        <nav
+            aria-label="Navigasi Bawah"
+            style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)' }}
+            className="md:hidden print:hidden fixed bottom-3 left-3 right-3 z-[90] px-2 pt-1.5 rounded-full bg-[var(--coui-surface-glass-strong)] backdrop-blur-2xl border border-[var(--coui-border-rim)] shadow-[var(--coui-shadow-float)] flex justify-around items-center"
+        >
+            {items.map((item) => {
+                const Icon = item.icon;
+                const isActive =
+                    item.id === 'profile'
+                        ? activePage === 'settings'
+                        : item.id === 'dashboard'
+                            ? activePage === 'dashboard' || activePage === 'dashboard-desainer' || activePage === 'dashboard-teknisi'
+                            : activePage === item.id;
+
                 return (
                     <button
                         key={item.id}
+                        type="button"
                         aria-label={item.label}
-                        onClick={() => onNavigate(item.id)}
-                        className={`relative flex flex-col items-center justify-center w-[20%] h-16 rounded-2xl transition-all duration-300 ${isActive
-                            ? 'text-blue-600 dark:text-blue-400'
-                            : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
-                            }`}
+                        aria-current={isActive ? 'page' : undefined}
+                        onClick={() => handlePress(item.id)}
+                        className={`relative flex-1 min-h-[48px] py-1.5 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer select-none ${
+                            isActive
+                                ? 'text-[#0b63c7] dark:text-sky-300'
+                                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
                     >
                         {isActive && (
-                            <motion.span
-                                layoutId="activeTab"
-                                className="absolute -top-1 left-1/2 -translate-x-1/2 w-12 h-1.5 bg-blue-600 dark:bg-blue-400 rounded-full shadow-[0_0_15px_rgba(37,99,235,0.6)]"
-                            ></motion.span>
+                            <Motion.span
+                                layoutId="coui-bottom-nav-indicator"
+                                transition={
+                                    prefersReduced
+                                        ? { duration: 0.01 }
+                                        : { type: 'spring', stiffness: 460, damping: 34, mass: 0.8 }
+                                }
+                                className="absolute inset-0.5 rounded-full bg-blue-500/12 dark:bg-sky-500/18 border border-blue-400/30 dark:border-sky-400/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+                                aria-hidden="true"
+                            />
                         )}
-                        <div className={`mb-1 transition-all duration-300 ${isActive ? '-translate-y-1' : ''}`}>
-                            {item.icon}
-                        </div>
-                        <span className={`text-[9px] transition-all duration-300 ${isActive ? 'font-black opacity-100' : 'font-bold opacity-70'}`}>
+                        <span className="relative z-10 inline-flex items-center justify-center">
+                            <Icon size={18} strokeWidth={isActive ? 2.4 : 2} aria-hidden="true" />
+                        </span>
+                        <span className={`relative z-10 text-[10px] leading-none truncate max-w-full ${isActive ? 'font-extrabold' : 'font-semibold opacity-80'}`}>
                             {item.label}
                         </span>
                     </button>
                 );
             })}
-        </div>
+        </nav>
     );
 }
-
-// Add CSS to handle safe area on iOS
-const style = document.createElement('style');
-style.innerHTML = `
-@supports (padding-bottom: env(safe-area-inset-bottom)) {
-  .pb-safe {
-    padding-bottom: max(env(safe-area-inset-bottom), 12px);
-  }
-}
-@supports not (padding-bottom: env(safe-area-inset-bottom)) {
-  .pb-safe {
-    padding-bottom: 12px;
-  }
-}
-`;
-document.head.appendChild(style);

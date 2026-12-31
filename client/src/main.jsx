@@ -5,35 +5,23 @@ import App from './App.jsx';
 import { AuthProvider } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
+import ErrorBoundary from './components/ErrorBoundary';
+import PwaUpdatePrompt from './components/pwa/PwaUpdatePrompt';
+import { installAndroidPrintPolyfill } from './utils/androidPrint';
 
-// Force unregister service workers to avoid stale caching during development/local run
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then((registrations) => {
-    for (let registration of registrations) {
-      registration.unregister();
-    }
-  }).catch(err => console.warn('Service Worker unregistration failed:', err));
-}
-
-// Set default theme
-if (!document.documentElement.getAttribute('data-theme')) {
-  document.documentElement.setAttribute('data-theme', localStorage.getItem('pos_theme') || 'dark');
-}
-
-// Also add 'dark' class for Tailwind class-based dark mode
-const savedTheme = localStorage.getItem('pos_theme') || 'dark';
-if (savedTheme === 'dark') {
-  document.documentElement.classList.add('dark');
-}
+installAndroidPrintPolyfill();
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <ThemeProvider>
-      <AuthProvider>
-        <ToastProvider>
-          <App />
-        </ToastProvider>
-      </AuthProvider>
-    </ThemeProvider>
+    <ErrorBoundary>
+      <ThemeProvider>
+        <AuthProvider>
+          <ToastProvider>
+            <App />
+            <PwaUpdatePrompt />
+          </ToastProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

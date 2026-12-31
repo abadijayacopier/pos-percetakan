@@ -1,16 +1,15 @@
 import axios from 'axios';
 import Swal from 'sweetalert2';
-
-// Detect if running in Electron
-const isElectron = navigator.userAgent.toLowerCase().includes('electron');
+import { getApiBaseUrl } from '../utils/serverConfig';
 
 const api = axios.create({
-    baseURL: isElectron ? 'http://localhost:5001/api' : '/api',
+    baseURL: getApiBaseUrl(),
 });
 
-// Otomatis menempelkan token JWT di setiap request HTTP
+// Otomatis menempelkan baseURL dinamis & token JWT di setiap request HTTP
 api.interceptors.request.use((config) => {
-    let token = localStorage.getItem('token'); // Fallback token lama
+    config.baseURL = getApiBaseUrl();
+    let token = localStorage.getItem('token');
     const session = localStorage.getItem('pos_session');
 
     if (session) {
@@ -19,7 +18,9 @@ api.interceptors.request.use((config) => {
             if (parsed && parsed.token) {
                 token = parsed.token;
             }
-        } catch { /* abaikan jika parse gagal */ }
+        } catch {
+            /* abaikan jika parse gagal */
+        }
     }
 
     if (token) {
@@ -28,7 +29,7 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
-// Tangkap error token & beri feedback jelas
+// Tangkap error token & beri feedback jelas tanpa merusak Electron file://
 api.interceptors.response.use(
     (response) => response,
     (error) => {
@@ -36,36 +37,45 @@ api.interceptors.response.use(
         const configUrl = error.config?.url || '';
         const responseUrl = error.request?.responseURL || '';
 
-        // Skip jika request berasal dari endpoint /auth/ (login, register, dll)
-        // Gunakan KEDUA sumber URL agar lebih andal
         const isAuthEndpoint =
             configUrl.includes('/auth/') ||
             configUrl.includes('auth/login') ||
-            responseUrl.includes('/auth/');
+            configUrl.includes('/super-auth/') ||
+            responseUrl.includes('/auth/') ||
+            responseUrl.includes('/super-auth/');
 
-        // Skip jika endpoint benar-benar publik (tidak butuh auth sama sekali di backend)
         const isPublicEndpoint =
             configUrl.includes('/public') ||
             configUrl.includes('/landing') ||
             configUrl.includes('/auth/login') ||
-            configUrl.includes('/settings/public');
+            configUrl.includes('/auth/info') ||
+            configUrl.includes('/settings/public') ||
+            configUrl.includes('/pricing/public') ||
+            configUrl.includes('/products/public') ||
+            configUrl.includes('/service/public') ||
+            configUrl.includes('/transactions/fotocopy-prices') ||
+            configUrl.includes('/health/ping');
 
         if (status === 401 && !isAuthEndpoint && !isPublicEndpoint) {
             const sessionStr = localStorage.getItem('pos_session');
             if (sessionStr) {
-                // Token expired / tidak valid — hanya logout jika BUKAN dari proses login
                 console.warn('[api] Token expired, melakukan logout otomatis. URL:', configUrl);
-                Swal.fire({ icon: 'warning', title: 'Sesi Habis', text: 'Sesi login sudah habis. Silakan login kembali.', timer: 3000 });
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Sesi Habis',
+                    text: 'Sesi login sudah habis. Silakan login kembali.',
+                    timer: 3000,
+                });
                 localStorage.removeItem('token');
                 localStorage.removeItem('pos_session');
-                window.location.href = '/';
+                window.dispatchEvent(new CustomEvent('pos:auth-expired'));
+                window.location.hash = '#/login';
             }
         }
 
-        // 403 = Role tidak cukup → JANGAN logout, komponen tangani sendiri
+        // 403 = Role tidak cukup -> JANGAN logout, komponen tangani sendiri
         return Promise.reject(error);
     }
 );
-
 
 export default api;

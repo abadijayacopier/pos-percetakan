@@ -1,16 +1,17 @@
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
-const { masterPool } = require('../config/database');
+const { v4: uuidv4 } = require('uuid');
 const { verifyToken, requireRole } = require('../middleware/auth');
-
+const { validate } = require('../middleware/validate');
+const { createUserSchema, updateUserSchema } = require('../validations/userSchema');
 const { logActivity } = require('../utils/logger');
 
 // GET all users (Admin only)
 router.get('/', verifyToken, requireRole(['admin']), async (req, res) => {
     try {
         const [rows] = await req.db.query('SELECT id, name, username, role, is_active FROM users');
-        res.json(rows.map(r => ({
+        res.json(rows.map((r) => ({
             ...r,
             isActive: Boolean(r.is_active)
         })));
@@ -21,29 +22,33 @@ router.get('/', verifyToken, requireRole(['admin']), async (req, res) => {
 });
 
 // POST new user
-router.post('/', verifyToken, requireRole(['admin']), async (req, res) => {
+router.post('/', verifyToken, requireRole(['admin']), validate(createUserSchema), async (req, res) => {
     try {
         const { name, username, password, role, isActive } = req.body;
 
-        if (!name || !username || !role) {
-            return res.status(400).json({ message: 'Nama, username, dan role wajib diisi' });
+        const [existing] = await req.db.query('SELECT id FROM users WHERE username = ?', [username]);
+        if (existing.length > 0) {
+            return res.status(409).json({ message: 'Username sudah terpakai' });
         }
 
-        const [existing] = await req.db.query('SELECT id FROM users WHERE username = ?', [username]);
-        if (existing.length > 0) return res.status(400).json({ message: 'Username sudah terpakai' });
+        const id = uuidv4();
+        const hashed = await bcrypt.hash(password, 10);
+        const is_active = isActive ? 1 : 0;
 
-        const hashed = await bcrypt.hash(password || '123456', 10);
-
-        // Use req.db to insert into tenant's database
-        const [result] = await req.db.query(
-            'INSERT INTO users (name, username, password, role, is_active) VALUES (?, ?, ?, ?, ?)',
-            [name, username, hashed, role, isActive]
+        await req.db.query(
+            'INSERT INTO users (id, name, username, password, role, is_active) VALUES (?, ?, ?, ?, ?, ?)',
+            [id, name, username, hashed, role, is_active]
         );
 
-        // Log activity
         await logActivity(req.user.id, 'CREATE_USER', name, `Tambah user baru: ${username} (${role})`, req.ip, req.user.name);
 
-        res.json({ id: result.insertId, name, username, role, isActive });
+        res.status(201).json({
+            id,
+            name,
+            username,
+            role,
+            isActive: Boolean(is_active)
+        });
     } catch (e) {
         console.error(e);
         res.status(500).json({ message: 'Gagal menambah pengguna' });
@@ -51,14 +56,22 @@ router.post('/', verifyToken, requireRole(['admin']), async (req, res) => {
 });
 
 // PUT update user
-router.put('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
+router.put('/:id', verifyToken, requireRole(['admin']), validate(updateUserSchema), async (req, res) => {
     try {
         const { id } = req.params;
         const { name, username, password, role, isActive } = req.body;
-        const is_active = isActive ? 1 : 0;
+
+        const [targetRows] = await req.db.query('SELECT id, is_active FROM users WHERE id = ?', [id]);
+        if (targetRows.length === 0) {
+            return res.status(404).json({ message: 'Pengguna tidak ditemukan' });
+        }
 
         const [existing] = await req.db.query('SELECT id FROM users WHERE username = ? AND id != ?', [username, id]);
-        if (existing.length > 0) return res.status(400).json({ message: 'Username sudah dipakai' });
+        if (existing.length > 0) {
+            return res.status(409).json({ message: 'Username sudah dipakai' });
+        }
+
+        const is_active = isActive === undefined ? Number(targetRows[0].is_active) : (isActive ? 1 : 0);
 
         if (password && password.trim() !== '') {
             const hashed = await bcrypt.hash(password, 10);
@@ -73,10 +86,16 @@ router.put('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
             );
         }
 
-        // Log activity
         await logActivity(req.user.id, 'UPDATE_USER', name, `Update data user: ${username}`, req.ip, req.user.name);
 
-        res.json({ message: 'Pengguna berhasil diperbarui' });
+        res.json({
+            id,
+            name,
+            username,
+            role,
+            isActive: Boolean(is_active),
+            message: 'Pengguna berhasil diperbarui'
+        });
     } catch (e) {
         console.error(e);
         res.status(500).json({ message: 'Gagal memperbarui pengguna' });
@@ -88,11 +107,13 @@ router.delete('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
     try {
         const { id } = req.params;
         const [userArr] = await req.db.query('SELECT name, username FROM users WHERE id = ?', [id]);
-        const userName = userArr.length > 0 ? userArr[0].name : 'Unknown';
+        if (userArr.length === 0) {
+            return res.status(404).json({ message: 'Pengguna tidak ditemukan' });
+        }
 
+        const userName = userArr[0].name;
         await req.db.query('DELETE FROM users WHERE id = ?', [id]);
 
-        // Log activity
         await logActivity(req.user.id, 'DELETE_USER', userName, `Hapus user ID: ${id}`, req.ip, req.user.name);
 
         res.json({ message: 'Pengguna berhasil dihapus' });

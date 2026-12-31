@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
-import { FiGrid, FiList, FiClock, FiCheckCircle, FiChevronRight, FiUser, FiZap, FiDownload, FiEdit2, FiTrash2, FiPrinter, FiX, FiCheck, FiArrowRight, FiLink, FiPaperclip, FiXCircle, FiAlertCircle, FiActivity, FiFileText, FiInfo, FiPlus, FiSearch, FiLayers } from 'react-icons/fi';
-import { motion, AnimatePresence } from 'framer-motion';
+import { FiClock, FiUser, FiZap, FiX, FiArrowRight, FiLink, FiPaperclip, FiXCircle, FiAlertCircle, FiActivity, FiFileText, FiInfo, FiSearch, FiPrinter } from 'react-icons/fi';
 import PelunasanModal from '../components/PelunasanModal';
 import { FiDollarSign as FiDollar } from 'react-icons/fi';
+import PageHeader from '../components/ui/PageHeader';
+import LoadingState from '../components/ui/LoadingState';
 
-function Toast({ msg, type, onClose }) {
+function Toast({ msg, onClose }) {
     useEffect(() => { const t = setTimeout(onClose, 3000); return () => clearTimeout(t); }, [onClose]);
     return (
         <div className="fixed top-20 right-6 z-9999 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 px-5 py-4 rounded-2xl shadow-2xl shadow-blue-900/10 flex items-start gap-3 w-full max-w-sm animate-in slide-in-from-top-4 fade-in duration-300">
@@ -24,11 +25,11 @@ function Toast({ msg, type, onClose }) {
     );
 }
 
-export default function ProductionQueuePage({ onNavigate }) {
+export default function ProductionQueuePage() {
     const { user } = useAuth();
     const [autoAssign, setAutoAssign] = useState(true);
     const [tasks, setTasks] = useState([]);
-    const [operators, setOperators] = useState([]);
+    const [, setOperators] = useState([]);
     const [techStats, setTechStats] = useState({});
     const [viewDesignModal, setViewDesignModal] = useState(null);
     const [assignTaskModal, setAssignTaskModal] = useState(null);
@@ -38,6 +39,7 @@ export default function ProductionQueuePage({ onNavigate }) {
     const [toastMsg, setToastMsg] = useState(null);
     const [settleTask, setSettleTask] = useState(null);
     const [systemStatus, setSystemStatus] = useState('online'); // 'online' or 'offline'
+    const [loading, setLoading] = useState(true);
 
     const showToast = useCallback((msg, type = 'info') => setToastMsg({ msg, type }), []);
 
@@ -189,6 +191,7 @@ export default function ProductionQueuePage({ onNavigate }) {
             newStats[id].status = c > 7 ? 'rose' : c > 3 ? 'amber' : 'emerald';
         });
         setTechStats(newStats);
+        setLoading(false);
     };
 
     useEffect(() => {
@@ -233,310 +236,240 @@ export default function ProductionQueuePage({ onNavigate }) {
     };
 
     return (
-        <div className="p-4 sm:p-8 flex flex-col min-h-full bg-slate-50/30 dark:bg-transparent font-display text-slate-900 dark:text-slate-100 pb-32">
+        <div className="p-3 sm:p-5 space-y-4 max-w-[1600px] mx-auto">
             {toastMsg && <Toast {...toastMsg} onClose={() => setToastMsg(null)} />}
-            {/* Header Section */}
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-8">
-                <div>
-                    <h1 className="text-3xl font-black text-slate-900 dark:text-white flex items-center gap-4">
-                        <div className="p-3 bg-blue-600 rounded-2xl text-white shadow-xl shadow-blue-500/20">
-                            <FiActivity className="text-2xl" />
+
+            <PageHeader
+                icon={<FiActivity />}
+                title="Antrean Produksi"
+                subtitle="Kanban alur kerja cetak digital & offset serta beban operator"
+                badge={systemStatus === 'online' ? 'Sistem Terhubung' : 'Sistem Terputus'}
+                actions={
+                    <>
+                        <div className="flex items-center gap-2.5 bg-white dark:bg-[#111c2e] px-3 h-9 rounded-lg border border-slate-200 dark:border-slate-700">
+                            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Auto Assign</span>
+                            <button
+                                type="button"
+                                onClick={() => setAutoAssign(!autoAssign)}
+                                className={`w-9 h-5 rounded-full transition-colors relative flex items-center px-0.5 ${autoAssign ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'}`}
+                            >
+                                <span className={`size-4 bg-white rounded-full shadow transition-transform ${autoAssign ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </button>
                         </div>
-                        Antrean Produksi
-                    </h1>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mt-2 ml-1 italic opacity-75 underline decoration-blue-500/30 underline-offset-4">Production & Workload Management</p>
-                </div>
-
-                {/* Status Sistem */}
-                <div className={`flex items-center gap-2.5 px-3 py-1.5 rounded-full border transition-all ${systemStatus === 'online' ? 'bg-emerald-50 dark:bg-emerald-900/10 border-emerald-100 dark:border-emerald-800/50' : 'bg-rose-50 dark:bg-rose-900/10 border-rose-100 dark:border-rose-800/50'}`}>
-                    <div className={`size-1.5 rounded-full animate-pulse shadow-sm ${systemStatus === 'online' ? 'bg-emerald-500 shadow-emerald-500/50' : 'bg-rose-500 shadow-rose-500/50'}`} />
-                    <span className={`text-[10px] font-black uppercase tracking-widest ${systemStatus === 'online' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                        {systemStatus === 'online' ? 'Sistem Terhubung' : 'Sistem Terputus'}
-                    </span>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 w-full md:w-auto">
-                    <div className="flex items-center gap-3 bg-white dark:bg-slate-900 px-5 py-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden">
-                        <div className={`absolute left-0 top-0 bottom-0 w-1 ${autoAssign ? 'bg-blue-500' : 'bg-slate-300 dark:bg-slate-700'}`}></div>
-                        <div className="flex flex-col">
-                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Auto Assign</span>
-                            <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                                {autoAssign ? 'Aktif' : 'Non-aktif'}
-                            </span>
+                        <div className="flex items-center bg-white dark:bg-[#111c2e] px-3 h-9 rounded-lg border border-slate-200 dark:border-slate-700 w-56">
+                            <FiSearch size={14} className="text-slate-400 shrink-0" />
+                            <input className="bg-transparent border-none focus:ring-0 text-xs font-medium w-full ml-2 text-slate-900 dark:text-white placeholder:text-slate-400 outline-none" placeholder="Cari SPK..." type="text" />
                         </div>
-                        <button
-                            onClick={() => setAutoAssign(!autoAssign)}
-                            className={`ml-4 w-12 h-6 rounded-full transition-colors relative flex items-center px-1 ${autoAssign ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'}`}
-                        >
-                            <div className={`w-4 h-4 bg-white rounded-full shadow-md transition-transform ${autoAssign ? 'translate-x-6' : 'translate-x-0'}`} />
-                        </button>
-                    </div>
+                    </>
+                }
+            />
 
-                    <div className="flex items-center bg-white dark:bg-slate-900 px-4 py-2 hover:py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm group transition-all min-w-[240px]">
-                        <FiSearch className="text-slate-400 group-focus-within:text-blue-500 transition-colors" />
-                        <input className="bg-transparent border-none focus:ring-0 text-sm font-semibold w-full ml-3 text-slate-900 dark:text-white placeholder:text-slate-400" placeholder="Cari SPK..." type="text" />
+            {/* Technician Stats Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                <div className={`px-3.5 py-2.5 rounded-xl border flex items-center gap-3 ${autoAssign ? 'bg-blue-50/70 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30' : 'bg-white dark:bg-[#111c2e] border-slate-200 dark:border-slate-800'}`}>
+                    <div className={`size-9 rounded-lg flex items-center justify-center shrink-0 ${autoAssign ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}>
+                        <FiZap size={16} />
                     </div>
-                </div>
-            </div>
-
-            {/* Technician Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-                <div className={`p-6 rounded-3xl border shadow-sm relative overflow-hidden transition-all flex flex-col items-center justify-center text-center 
-                    ${autoAssign ? 'bg-blue-50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-800/50' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'}`}
-                >
-                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-3 shadow-md ${autoAssign ? 'bg-blue-600 text-white shadow-blue-500/30' : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500'}`}>
-                        <FiZap size={24} className={autoAssign ? 'animate-pulse' : ''} />
+                    <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{autoAssign ? 'Auto Routing' : 'Manual Mode'}</p>
+                        <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">{autoAssign ? 'Distribusi Otomatis' : 'Alokasi Mandiri'}</p>
                     </div>
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">{autoAssign ? 'INTELLIGENT ROUTING' : 'MANUAL MODE'}</p>
-                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        {autoAssign ? 'Distribusi tugas otomatis' : 'Alokasi ditentukan mandiri'}
-                    </p>
                 </div>
 
                 {Object.entries(techStats).map(([id, tech]) => (
-                    <div key={id} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col group hover:shadow-md transition-all">
-                        <div className="flex items-center gap-4 mb-4">
-                            <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex shrink-0 items-center justify-center font-black text-blue-600 text-sm uppercase ring-1 ring-slate-200 dark:ring-slate-700">
+                    <div key={id} className="bg-white dark:bg-[#111c2e] px-3.5 py-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="size-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex shrink-0 items-center justify-center font-bold text-blue-600 text-xs uppercase">
                                 {tech.name.split(' ').map(n => n[0]).join('')}
                             </div>
-                            <div className="flex-1 min-w-0">
-                                <h3 className="font-bold text-slate-900 dark:text-white truncate">{tech.name}</h3>
+                            <div className="min-w-0">
+                                <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">{tech.name}</h3>
                                 <div className="flex items-center gap-1.5 mt-0.5">
-                                    <div className={`w-2 h-2 rounded-full ${tech.status === 'emerald' ? 'bg-emerald-500' : tech.status === 'amber' ? 'bg-amber-500' : 'bg-rose-500'}`} />
-                                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">
-                                        {tech.active_task ? (tech.active_task.status === 'dikerjakan' ? 'SEDANG KERJA' : 'DITUGASKAN') : 'TERSEDIA'}
+                                    <span className={`size-1.5 rounded-full ${tech.status === 'emerald' ? 'bg-emerald-500' : tech.status === 'amber' ? 'bg-amber-500' : 'bg-rose-500'}`} />
+                                    <span className="text-[10px] font-semibold text-slate-500 uppercase">
+                                        {tech.active_task ? 'Bekerja' : 'Tersedia'}
                                     </span>
                                 </div>
                             </div>
                         </div>
-
-                        <div className="mt-auto">
-                            <div className="flex items-end justify-between mb-2">
-                                <span className="text-3xl font-black italic tracking-tighter text-slate-900 dark:text-white leading-none">
-                                    {tech.active_task ? 1 : 0}
-                                </span>
-                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">Tugas Aktif</span>
-                            </div>
-                            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                                <motion.div
-                                    initial={{ width: 0 }}
-                                    animate={{ width: tech.active_task ? '100%' : '0%' }}
-                                    className={`h-full ${tech.active_task ? (tech.active_task.status === 'dikerjakan' ? 'bg-orange-500' : 'bg-blue-500') : 'bg-emerald-500'}`}
-                                />
-                            </div>
-
-                            {/* TUGAS Section */}
-                            <div className="mt-4 pt-4 border-t border-slate-50 dark:border-slate-800/50">
-                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">Tugas</p>
-                                {tech.active_task ? (
-                                    <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-700 group/task hover:border-blue-200 dark:hover:border-blue-900/50 transition-all">
-                                        <p className="text-[10px] font-black text-slate-900 dark:text-white uppercase tracking-tight mb-1 flex items-center justify-between">
-                                            #{tech.active_task.task_id}
-                                            <span className="material-symbols-outlined text-[14px] text-blue-500">
-                                                {tech.active_task.status === 'dikerjakan' ? 'bolt' : 'notifications'}
-                                            </span>
-                                        </p>
-                                        <div className="flex items-center gap-1.5 px-2 py-0.5 bg-blue-100/50 dark:bg-blue-900/20 text-blue-600 rounded-lg w-fit">
-                                            <span className="text-[8px] font-black uppercase tracking-widest">{tech.active_task.status === 'dikerjakan' ? 'Working' : 'Assigned'}</span>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <p className="text-[10px] font-bold text-slate-300 dark:text-slate-700 italic">Standby</p>
-                                )}
-                            </div>
-                        </div>
+                        <span className="text-lg font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
+                            {tech.count || 0}
+                        </span>
                     </div>
                 ))}
             </div>
 
-            {/* Controls Bar */}
-            <div className="flex flex-col md:flex-row items-center justify-between gap-6 mb-8 mt-4">
-                <div className="flex items-center gap-2 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-auto w-full md:w-auto">
+            {/* Filter & Priority Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-1 bg-white dark:bg-[#111c2e] p-1 rounded-lg border border-slate-200 dark:border-slate-800">
                     {['Semua', 'Digital', 'Offset'].map(tab => (
                         <button
                             key={tab}
+                            type="button"
                             onClick={() => setActiveTab(tab)}
-                            className={`px-6 py-2 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${activeTab === tab ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+                            className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${activeTab === tab ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
                         >
-                            Tipe: {tab}
+                            {tab}
                         </button>
                     ))}
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
-                    <select className="bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-2xl text-xs font-bold focus:border-blue-500 focus:ring-1 focus:ring-blue-500 py-3 px-4 outline-none w-full sm:w-auto shadow-sm cursor-pointer appearance-none text-center">
-                        <option className="text-slate-900 dark:text-white">URUTAN: PRIORITAS (NORMAL)</option>
-                        <option className="text-slate-900 dark:text-white">PRIORITAS: EKSPRES SAJA</option>
-                        <option className="text-slate-900 dark:text-white">URUTAN: TENGGAT WAKTU</option>
-                    </select>
-                </div>
+                <select className="h-9 bg-white dark:bg-[#111c2e] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-semibold px-3 outline-none cursor-pointer">
+                    <option>Urutan: Prioritas (Normal)</option>
+                    <option>Prioritas: Ekspres Saja</option>
+                    <option>Urutan: Tenggat Waktu</option>
+                </select>
             </div>
 
             {/* Kanban Board */}
-            <div className="flex gap-6 overflow-auto pb-8 flex-1 items-start min-h-0 md:min-h-[500px] w-full snap-x snap-mandatory scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700 scrollbar-track-transparent">
+            {loading ? (
+                <LoadingState variant="skeleton" rows={4} />
+            ) : (
+            <div className="flex gap-3.5 overflow-x-auto pb-4 items-start min-h-[460px] w-full custom-scrollbar">
                 {[
-                    { id: 'produksi', label: 'MENUNGGU ANTRIAN', color: 'slate' },
-                    { id: 'cetak', label: 'PROSES CETAK', color: 'blue' },
-                    { id: 'finishing', label: 'FINISHING', color: 'orange' },
-                    { id: 'qc', label: 'QUALITY CONTROL', color: 'amber' },
-                    { id: 'selesai', label: 'SELESAI', color: 'emerald' }
+                    { id: 'produksi', label: 'MENUNGGU ANTRIAN', dot: 'bg-slate-400', hdr: 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200' },
+                    { id: 'cetak', label: 'PROSES CETAK', dot: 'bg-blue-500', hdr: 'border-blue-200 dark:border-blue-800/60 bg-blue-50/50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400' },
+                    { id: 'finishing', label: 'FINISHING', dot: 'bg-orange-500', hdr: 'border-orange-200 dark:border-orange-800/60 bg-orange-50/50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-400' },
+                    { id: 'qc', label: 'QUALITY CONTROL', dot: 'bg-amber-500', hdr: 'border-amber-200 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400' },
+                    { id: 'selesai', label: 'SELESAI', dot: 'bg-emerald-500', hdr: 'border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' }
                 ].map(col => (
                     <div
                         key={col.id}
-                        className="flex flex-col gap-4 min-w-[320px] w-[320px] shrink-0 snap-start"
+                        className="flex flex-col gap-2.5 min-w-[275px] w-[275px] shrink-0"
                         onDragOver={(e) => {
                             e.preventDefault();
-                            e.currentTarget.classList.add('opacity-70', 'scale-[1.02]');
+                            e.currentTarget.classList.add('opacity-75');
                         }}
                         onDragLeave={(e) => {
-                            e.currentTarget.classList.remove('opacity-70', 'scale-[1.02]');
+                            e.currentTarget.classList.remove('opacity-75');
                         }}
                         onDrop={(e) => {
                             e.preventDefault();
-                            e.currentTarget.classList.remove('opacity-70', 'scale-[1.02]');
+                            e.currentTarget.classList.remove('opacity-75');
                             const taskId = e.dataTransfer.getData('taskId');
                             if (taskId) moveTask(taskId, col.id);
                         }}
                     >
-                        {/* Column Header */}
-                        <div className={`p-4 rounded-2xl border bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between
-                            ${col.id === 'produksi' ? 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200' :
-                                col.id === 'cetak' ? 'border-blue-200 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-900/10 text-blue-700 dark:text-blue-400' :
-                                    col.id === 'finishing' ? 'border-orange-200 dark:border-orange-900/50 bg-orange-50/50 dark:bg-orange-900/10 text-orange-700 dark:text-orange-400' :
-                                        col.id === 'qc' ? 'border-amber-200 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-900/10 text-amber-700 dark:text-amber-400' :
-                                            'border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-900/10 text-emerald-700 dark:text-emerald-400'
-                            }`}
-                        >
-                            <h3 className="font-black text-[10px] uppercase tracking-widest flex items-center gap-2">
-                                <div className={`w-2 h-2 rounded-full ${col.id === 'produksi' ? 'bg-slate-400' :
-                                    col.id === 'cetak' ? 'bg-blue-500' :
-                                        col.id === 'finishing' ? 'bg-orange-500' :
-                                            col.id === 'qc' ? 'bg-amber-500' : 'bg-emerald-500'
-                                    }`} />
+                        <div className={`px-3 py-2 rounded-lg border bg-white dark:bg-[#111c2e] flex items-center justify-between ${col.hdr}`}>
+                            <h3 className="font-bold text-[11px] uppercase tracking-wider flex items-center gap-2">
+                                <span className={`size-2 rounded-full ${col.dot}`} />
                                 {col.label}
                             </h3>
-                            <span className="text-xs font-bold py-0.5 px-2 rounded-full bg-white dark:bg-slate-800 shadow-sm">
+                            <span className="text-xs font-bold px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 tabular-nums">
                                 {getTasksByStatus(col.id).length}
                             </span>
                         </div>
 
-                        {/* Cards Container */}
-                        <div className="flex flex-col gap-3 min-h-[150px] p-2 -mx-2 bg-slate-200/20 dark:bg-slate-900/20 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800/50">
-                            <AnimatePresence>
-                                {getTasksByStatus(col.id).length === 0 ? (
-                                    <motion.div
-                                        initial={{ opacity: 0 }}
-                                        animate={{ opacity: 1 }}
-                                        className="h-full min-h-[120px] flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 p-6 text-center bg-slate-50/50 dark:bg-slate-800/20 rounded-2xl border border-slate-100 dark:border-slate-800/50 shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]"
+                        <div className="flex flex-col gap-2.5 min-h-[140px] p-2 bg-slate-100/70 dark:bg-slate-900/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+                            {getTasksByStatus(col.id).length === 0 ? (
+                                <div className="min-h-[110px] flex flex-col items-center justify-center text-slate-400 p-4 text-center">
+                                    <span className="material-symbols-outlined text-2xl opacity-40 mb-1">inbox</span>
+                                    <p className="text-[11px] font-semibold">Antrean Kosong</p>
+                                </div>
+                            ) : (
+                                getTasksByStatus(col.id).map((task) => (
+                                    <div
+                                        key={task.id}
+                                        draggable
+                                        onDragStart={(e) => e.dataTransfer.setData('taskId', task.id)}
+                                        className="bg-white dark:bg-[#111c2e] p-3 rounded-lg border border-slate-200/90 dark:border-slate-800 hover:border-blue-400 transition-colors cursor-grab active:cursor-grabbing group"
                                     >
-                                        <div className="size-12 rounded-full border-2 border-dashed border-slate-200 dark:border-slate-700 flex items-center justify-center mb-3 bg-white dark:bg-slate-900 shadow-sm">
-                                            <span className="material-symbols-outlined text-2xl! text-slate-400 dark:text-slate-500">inbox</span>
-                                        </div>
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-300">Antrean Kosong</p>
-                                        <p className="text-[9px] font-bold mt-1 text-slate-400 dark:text-slate-500 opacity-80">Belum ada pesanan masuk</p>
-                                    </motion.div>
-                                ) : (
-                                    getTasksByStatus(col.id).map((task) => (
-                                        <motion.div
-                                            key={task.id}
-                                            layout
-                                            initial={{ opacity: 0, y: 10 }}
-                                            animate={{ opacity: 1, y: 0 }}
-                                            exit={{ opacity: 0, scale: 0.95 }}
-                                            draggable
-                                            onDragStart={(e) => e.dataTransfer.setData('taskId', task.id)}
-                                            className="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-600 transition-all cursor-grab active:cursor-grabbing group"
-                                        >
-                                            <div className="flex justify-between items-start mb-3">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-lg">
-                                                        {task.id}
+                                        <div className="flex justify-between items-start gap-2 mb-2">
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded tabular-nums">
+                                                    {task.id}
+                                                </span>
+                                                {task.priority === 'ekspres' && (
+                                                    <span className="flex items-center gap-0.5 bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase">
+                                                        <FiZap size={9} /> Express
                                                     </span>
-                                                    {task.priority === 'ekspres' && (
-                                                        <div className="flex items-center gap-1 bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 text-[9px] font-black px-2 py-1 rounded-full uppercase tracking-widest animate-pulse">
-                                                            <FiZap size={10} /> Express
-                                                        </div>
-                                                    )}
-                                                </div>
-                                                {(user?.role === 'admin' || user?.role === 'pemilik') && (
+                                                )}
+                                            </div>
+                                            {(user?.role === 'admin' || user?.role === 'pemilik') && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => { setCancelTaskModal(task); setCancelFee(0); }}
+                                                    className="text-slate-400 hover:text-rose-500 p-1 rounded"
+                                                    title="Batalkan Pesanan"
+                                                >
+                                                    <FiXCircle size={13} />
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        <h4 className="font-bold text-xs mb-1 text-slate-900 dark:text-white leading-snug">{task.title}</h4>
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5 flex items-center gap-1">
+                                            <FiUser size={11} /> {task.customerName}
+                                        </p>
+
+                                        {task.designData && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setViewDesignModal(task)}
+                                                className="w-full flex items-center justify-center gap-1.5 py-1.5 mb-2.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 text-[11px] font-semibold rounded-md border border-slate-200 dark:border-slate-700"
+                                            >
+                                                <FiPaperclip size={12} /> File Desain
+                                            </button>
+                                        )}
+
+                                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                                            <span className="text-[10px] font-medium text-slate-400 flex items-center gap-1">
+                                                <FiClock size={11} /> Hari ini
+                                            </span>
+
+                                            <div className="flex items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (user?.role !== 'admin' && user?.role !== 'pemilik') {
+                                                            showToast('Anda tidak memiliki akses untuk mengubah operator secara manual.', 'warn');
+                                                            return;
+                                                        }
+                                                        if (task.type === 'offset') {
+                                                            showToast('Fitur penugasan manual untuk Master SPK dikelola melalui menu Daftar SPK.');
+                                                            return;
+                                                        }
+                                                        setAssignTaskModal(task);
+                                                    }}
+                                                    className="size-7 rounded-md bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-600"
+                                                    title={`Operator: ${task.technician_name || 'Belum Diatur'}`}
+                                                >
+                                                    {task.technician_name ? task.technician_name.substring(0, 2).toUpperCase() : '??'}
+                                                </button>
+                                                {col.id !== 'selesai' && (
                                                     <button
-                                                        onClick={() => { setCancelTaskModal(task); setCancelFee(0); }}
-                                                        className="text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 p-1.5 rounded-lg transition-all"
-                                                        title="Batalkan Pesanan">
-                                                        <FiXCircle size={14} />
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const statuses = ['produksi', 'cetak', 'finishing', 'qc', 'selesai'];
+                                                            const nextIdx = statuses.indexOf(col.id) + 1;
+                                                            moveTask(task.id, statuses[nextIdx]);
+                                                        }}
+                                                        className="size-7 rounded-md bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400 flex items-center justify-center hover:bg-blue-600 hover:text-white transition-colors"
+                                                        title="Lanjut ke tahap berikutnya"
+                                                    >
+                                                        <FiArrowRight size={13} />
+                                                    </button>
+                                                )}
+                                                {col.id === 'selesai' && task.is_paid === 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSettleTask(task)}
+                                                        className="px-2 py-1 bg-emerald-600 text-white text-[10px] font-bold rounded-md hover:bg-emerald-700 flex items-center gap-1"
+                                                    >
+                                                        <FiDollar size={11} /> Bayar
                                                     </button>
                                                 )}
                                             </div>
-
-                                            <h4 className="font-bold text-sm mb-1 text-slate-900 dark:text-white leading-tight">{task.title}</h4>
-                                            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 font-medium flex items-center gap-1.5"><FiUser size={12} /> {task.customerName}</p>
-
-                                            {task.designData && (
-                                                <button
-                                                    onClick={() => setViewDesignModal(task)}
-                                                    className="w-full flex items-center justify-center gap-2 py-2 mb-4 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 text-xs font-bold rounded-xl transition-all border border-slate-200 dark:border-slate-700"
-                                                >
-                                                    <FiPaperclip size={14} /> Lihat File Desain
-                                                </button>
-                                            )}
-
-                                            <div className="flex items-center justify-between mt-auto pt-4 border-t border-slate-100 dark:border-slate-800">
-                                                <div className="flex items-center text-slate-400 dark:text-slate-500 gap-1.5">
-                                                    <FiClock size={12} />
-                                                    <span className="text-[10px] font-bold uppercase tracking-widest">Hari ini</span>
-                                                </div>
-
-                                                <div className="flex items-center gap-2">
-                                                     <button
-                                                        onClick={() => {
-                                                            if (user?.role !== 'admin' && user?.role !== 'pemilik') {
-                                                                showToast('Anda tidak memiliki akses untuk mengubah operator secara manual.', 'warn');
-                                                                return;
-                                                            }
-                                                            if (task.type === 'offset') {
-                                                                showToast('Fitur penugasan manual untuk Master SPK saat ini dikelola melalui menu Daftar SPK di panel admin.');
-                                                                return;
-                                                            }
-                                                            setAssignTaskModal(task);
-                                                        }}
-                                                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[10px] font-black text-slate-500 dark:text-slate-400 ring-2 ring-white dark:ring-slate-900 focus:outline-none hover:bg-blue-100 dark:hover:bg-blue-900/30 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-                                                        title={`Klik untuk ubah. Operator saat ini: ${task.technician_name || 'Belum Diatur'}`}
-                                                    >
-                                                        {task.technician_name ? task.technician_name.substring(0, 2).toUpperCase() : '??'}
-                                                    </button>
-                                                    {col.id !== 'selesai' && (
-                                                        <button
-                                                            onClick={() => {
-                                                                const statuses = ['produksi', 'cetak', 'finishing', 'qc', 'selesai'];
-                                                                const nextIdx = statuses.indexOf(col.id) + 1;
-                                                                moveTask(task.id, statuses[nextIdx]);
-                                                            }}
-                                                            className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400 flex items-center justify-center hover:bg-blue-600 hover:text-white dark:hover:bg-blue-500 dark:hover:text-white transition-all border border-blue-200 dark:border-blue-800/50 opacity-0 group-hover:opacity-100 transform translate-x-2 group-hover:translate-x-0"
-                                                            title="Selesaikan tahap ini"
-                                                        >
-                                                            <FiArrowRight size={14} />
-                                                        </button>
-                                                    )}
-                                                    {col.id === 'selesai' && task.is_paid === 0 && (
-                                                        <button
-                                                            onClick={() => setSettleTask(task)}
-                                                            className="px-3 py-1.5 bg-emerald-600 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-emerald-700 transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-500/20"
-                                                        >
-                                                            <FiDollar size={12} /> Bayar & Ambil
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </motion.div>
-                                    ))
-                                )}
-                            </AnimatePresence>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
                         </div>
                     </div>
                 ))}
             </div>
+            )}
 
-            {/* Pelunasan Modal */}
             <PelunasanModal
                 isOpen={!!settleTask}
                 onClose={() => setSettleTask(null)}
@@ -548,261 +481,164 @@ export default function ProductionQueuePage({ onNavigate }) {
             />
 
             {/* Modal Detail Design */}
-            <AnimatePresence>
-                {viewDesignModal && (
-                    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 sm:p-6" onClick={(e) => e.target === e.currentTarget && setViewDesignModal(null)}>
-                        <motion.div
-                            initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                            animate={{ opacity: 1, scale: 1, y: 0 }}
-                            exit={{ opacity: 0, scale: 0.95, y: 10 }}
-                            className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]"
-                        >
-                            <div className="flex items-center justify-between p-6 border-b border-slate-100 dark:border-slate-800 shrink-0">
-                                <div>
-                                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Data & File Desain</h3>
-                                    <p className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Pesanan #{viewDesignModal.id}</p>
+            {viewDesignModal && (
+                <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setViewDesignModal(null)}>
+                    <div className="bg-white dark:bg-[#111c2e] rounded-xl w-full max-w-md shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[85vh]">
+                        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+                            <div>
+                                <p className="text-[10px] font-bold text-slate-400 uppercase">File Desain</p>
+                                <p className="text-sm font-bold text-slate-900 dark:text-white">Pesanan #{viewDesignModal.id}</p>
+                            </div>
+                            <button className="p-1.5 bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-rose-500 rounded-lg" onClick={() => setViewDesignModal(null)}>
+                                <FiX size={16} />
+                            </button>
+                        </div>
+
+                        <div className="p-4 space-y-3 overflow-y-auto text-xs">
+                            {viewDesignModal.pesan_desainer && (
+                                <div className="border-l-4 border-amber-500 p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 font-medium">
+                                    "{viewDesignModal.pesan_desainer}"
                                 </div>
-                                <button className="w-10 h-10 bg-slate-50 dark:bg-slate-800 hover:bg-red-50 dark:hover:bg-red-900/20 text-slate-400 hover:text-red-500 rounded-full flex items-center justify-center transition-all" onClick={() => setViewDesignModal(null)}>
-                                    <FiX size={20} />
-                                </button>
+                            )}
+
+                            <div className="bg-slate-50 dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-800">
+                                <p className="text-[10px] font-bold text-blue-600 uppercase mb-1">Catatan Desainer ({viewDesignModal.designData.designer_name})</p>
+                                <p className="text-slate-700 dark:text-slate-300">
+                                    {viewDesignModal.designData.catatan || 'Tidak ada catatan khusus dari desainer.'}
+                                </p>
                             </div>
 
-                            <div className="p-6 space-y-6 overflow-y-auto">
-                                {viewDesignModal.pesan_desainer && (
-                                    <div className="space-y-2">
-                                        <h4 className="text-[10px] font-black text-amber-600 dark:text-amber-500 uppercase tracking-widest flex items-center gap-2">
-                                            <FiFileText /> Pesan dari Kasir
-                                        </h4>
-                                        <div className="border-l-4 border-amber-500 p-4 rounded-xl bg-amber-50 dark:bg-amber-500/5 text-sm text-amber-900 dark:text-amber-200 font-medium">
-                                            "{viewDesignModal.pesan_desainer}"
+                            {viewDesignModal.designData.file_hasil_desain ? (
+                                <a
+                                    href={viewDesignModal.designData.file_hasil_desain.startsWith('http') ? viewDesignModal.designData.file_hasil_desain : `https://${viewDesignModal.designData.file_hasil_desain}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="flex items-center justify-between w-full p-3 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 rounded-lg"
+                                >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <FiLink size={16} className="text-emerald-600 shrink-0" />
+                                        <div className="truncate">
+                                            <p className="font-bold text-emerald-700 dark:text-emerald-400">Buka File Desain</p>
+                                            <p className="text-[10px] text-emerald-600/80 truncate">{viewDesignModal.designData.file_hasil_desain}</p>
                                         </div>
                                     </div>
-                                )}
+                                    <FiArrowRight size={15} className="text-emerald-600 shrink-0" />
+                                </a>
+                            ) : (
+                                <div className="p-3 bg-slate-50 dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg text-slate-500 flex items-center gap-2">
+                                    <FiPaperclip size={14} /> Tidak ada lampiran file siap cetak
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
 
-                                <div className="space-y-2">
-                                    <h4 className="text-[10px] font-black text-blue-600 dark:text-blue-500 uppercase tracking-widest flex items-center gap-2">
-                                        <FiUser /> Catatan Operator Desain
-                                    </h4>
-                                    <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-100 dark:border-slate-700">
-                                        <p className="text-sm text-slate-700 dark:text-slate-300">
-                                            {viewDesignModal.designData.catatan || <span className="italic text-slate-400">Tidak ada catatan khusus dari desainer.</span>}
-                                        </p>
-                                        <div className="flex items-center gap-3 mt-4 pt-4 border-t border-slate-200 dark:border-slate-700">
-                                            <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400 font-black text-[10px]">DS</div>
-                                            <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">Oleh: {viewDesignModal.designData.designer_name}</p>
+            {/* Modal Assign Technician */}
+            {assignTaskModal && (
+                <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setAssignTaskModal(null)}>
+                    <div className="bg-white dark:bg-[#111c2e] rounded-xl w-full max-w-md shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+                            <div>
+                                <p className="text-[10px] font-bold text-slate-400 uppercase">Alokasi Operator</p>
+                                <p className="text-sm font-bold text-slate-900 dark:text-white">Pesanan #{assignTaskModal.id}</p>
+                            </div>
+                            <button className="p-1.5 bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-rose-500 rounded-lg" onClick={() => setAssignTaskModal(null)}>
+                                <FiX size={16} />
+                            </button>
+                        </div>
+
+                        <div className="p-3 space-y-2 max-h-[60vh] overflow-y-auto">
+                            {Object.entries(techStats).map(([id, tech]) => (
+                                <button
+                                    key={id}
+                                    type="button"
+                                    onClick={() => handleAssignTechnician(assignTaskModal.real_id || assignTaskModal.id, id, tech.name)}
+                                    className="w-full flex items-center justify-between p-2.5 bg-slate-50 hover:bg-blue-50 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 hover:border-blue-400 rounded-lg transition-colors"
+                                >
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="size-8 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center font-bold text-xs text-slate-700 dark:text-slate-200">
+                                            {tech.name.split(' ').map(n => n[0]).join('')}
                                         </div>
+                                        <div className="text-left">
+                                            <p className="font-bold text-xs text-slate-900 dark:text-white">{tech.name}</p>
+                                            <span className="text-[10px] text-slate-500">{tech.count} Antrean</span>
+                                        </div>
+                                    </div>
+                                    <FiArrowRight size={14} className="text-slate-400" />
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal Cancel Task */}
+            {cancelTaskModal && (
+                <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[2000] flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setCancelTaskModal(null)}>
+                    <div className="bg-white dark:bg-[#111c2e] rounded-xl w-full max-w-sm shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden p-4 space-y-3">
+                        {cancelTaskModal.type === 'offset' ? (
+                            <>
+                                <div className="flex items-center gap-2.5">
+                                    <div className="size-9 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-600 flex items-center justify-center shrink-0">
+                                        <FiAlertCircle size={18} />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-xs font-bold text-amber-600 uppercase">Informasi Sistem</h3>
+                                        <p className="text-xs text-slate-500">Master SPK #{cancelTaskModal.id}</p>
                                     </div>
                                 </div>
-
-                                <div className="space-y-2 pb-4">
-                                    <h4 className="text-[10px] font-black text-emerald-600 dark:text-emerald-500 uppercase tracking-widest flex items-center gap-2">
-                                        <FiLink /> Link File Fix / Print-Ready
-                                    </h4>
-                                    {viewDesignModal.designData.file_hasil_desain ? (
-                                        <a
-                                            href={viewDesignModal.designData.file_hasil_desain.startsWith('http') ? viewDesignModal.designData.file_hasil_desain : `https://${viewDesignModal.designData.file_hasil_desain}`}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="flex items-center justify-between w-full p-4 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/5 dark:hover:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 rounded-xl transition-all group"
-                                        >
-                                            <div className="flex items-center gap-4 overflow-hidden">
-                                                <div className="w-10 h-10 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                                                    <FiLink size={18} />
-                                                </div>
-                                                <div className="truncate">
-                                                    <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 truncate">Buka File Desain</p>
-                                                    <p className="text-[10px] text-emerald-600/70 font-mono mt-0.5 truncate">{viewDesignModal.designData.file_hasil_desain}</p>
-                                                </div>
-                                            </div>
-                                            <FiArrowRight size={18} className="text-emerald-600 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
-                                        </a>
+                                <div className="bg-amber-50 dark:bg-amber-500/10 p-3 rounded-lg border border-amber-200 dark:border-amber-500/20 text-xs text-amber-900 dark:text-amber-200">
+                                    Pembatalan untuk Master SPK dikelola melalui menu <b>Daftar SPK</b> di panel Admin.
+                                </div>
+                                <button onClick={() => setCancelTaskModal(null)} className="w-full h-9 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-lg text-xs">
+                                    Tutup &amp; Mengerti
+                                </button>
+                            </>
+                        ) : (
+                            <>
+                                <div className="flex items-center gap-2.5">
+                                    <div className="size-9 rounded-lg bg-rose-100 dark:bg-rose-500/20 text-rose-600 flex items-center justify-center shrink-0">
+                                        <FiXCircle size={18} />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-xs font-bold text-rose-600 uppercase">Batalkan Pesanan?</h3>
+                                        <p className="text-xs text-slate-500">No. #{cancelTaskModal.id}</p>
+                                    </div>
+                                </div>
+                                <div className="bg-slate-50 dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                                    <p className="font-semibold text-slate-700 dark:text-slate-300">Biaya Pembatalan (Denda)</p>
+                                    {cancelTaskModal.status === 'produksi' ? (
+                                        <div className="py-2 bg-emerald-50 dark:bg-emerald-500/10 rounded text-center font-bold text-emerald-600">
+                                            Rp 0 (GRATIS - Masih Antrean)
+                                        </div>
                                     ) : (
-                                        <div className="flex items-center gap-4 p-4 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 border-dashed rounded-xl">
-                                            <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-slate-400">
-                                                <FiPaperclip size={18} />
-                                            </div>
-                                            <p className="text-xs font-semibold text-slate-500">Tidak ada lampiran file siap cetak</p>
+                                        <div className="relative">
+                                            <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-slate-400">Rp</span>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                value={cancelFee === 0 ? '' : cancelFee}
+                                                onChange={(e) => setCancelFee(parseInt(e.target.value) || 0)}
+                                                placeholder="0"
+                                                className="w-full h-9 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-9 pr-3 font-bold text-slate-900 dark:text-white outline-none"
+                                            />
                                         </div>
                                     )}
                                 </div>
-                            </div>
-                        </motion.div>
-                    </div>
-                )}
-            </AnimatePresence>
-
-            {/* Modal Assign Technician */}
-            <AnimatePresence>
-                {assignTaskModal && (
-                    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-50 flex items-center justify-center p-4 sm:p-6" onClick={(e) => e.target === e.currentTarget && setAssignTaskModal(null)}>
-                        <motion.div
-                            initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                            animate={{ opacity: 1, scale: 1, y: 0 }}
-                            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                            className="bg-white dark:bg-slate-900 rounded-4xl w-full max-w-md shadow-2xl shadow-blue-900/10 border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col relative"
-                        >
-                            <div className="absolute top-0 right-0 w-48 h-48 bg-blue-500/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none" />
-                            <div className="flex items-center justify-between p-6 pb-4 border-b border-slate-100 dark:border-slate-800/60 shrink-0 relative z-10">
-                                <div>
-                                    <div className="inline-flex items-center gap-2 mb-1.5">
-                                        <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-                                        <h3 className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Alokasi Operator</h3>
-                                    </div>
-                                    <p className="text-xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-                                        Pesanan <span className="text-blue-600 dark:text-blue-400 font-mono">#{assignTaskModal.id}</span>
-                                    </p>
+                                <div className="flex gap-2">
+                                    <button onClick={() => setCancelTaskModal(null)} className="flex-1 h-9 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-lg text-xs">
+                                        Kembali
+                                    </button>
+                                    <button onClick={handleCancelTask} className="flex-1 h-9 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5">
+                                        <FiPrinter size={13} /> Batal &amp; Cetak
+                                    </button>
                                 </div>
-                                <button className="w-10 h-10 bg-slate-100/50 hover:bg-red-50 dark:bg-slate-800 dark:hover:bg-red-900/20 text-slate-500 hover:text-red-500 rounded-full flex items-center justify-center transition-all shadow-sm border border-slate-200/50 dark:border-slate-700/50" onClick={() => setAssignTaskModal(null)}>
-                                    <FiX size={18} />
-                                </button>
-                            </div>
-
-                            <div className="p-6 space-y-3 relative z-10 bg-slate-50/50 dark:bg-transparent">
-                                {Object.entries(techStats).map(([id, tech]) => (
-                                    <motion.button
-                                        whileHover={{ scale: 1.01, x: 2 }}
-                                        whileTap={{ scale: 0.98 }}
-                                        key={id}
-                                        onClick={() => handleAssignTechnician(assignTaskModal.real_id || assignTaskModal.id, id, tech.name)}
-                                        className="w-full flex items-center justify-between p-4 bg-white hover:bg-blue-50/50 dark:bg-slate-800/80 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/80 hover:border-blue-300 dark:hover:border-blue-600 rounded-2xl transition-all group shadow-sm hover:shadow-md"
-                                    >
-                                        <div className="flex items-center gap-4">
-                                            <div className="relative">
-                                                <div className="w-12 h-12 rounded-xl bg-slate-50 dark:bg-slate-900 flex items-center justify-center font-black text-slate-700 dark:text-slate-300 group-hover:text-blue-600 dark:group-hover:text-blue-400 group-hover:bg-white dark:group-hover:bg-slate-800 text-sm shadow-sm border border-slate-200 dark:border-slate-700 transition-colors">
-                                                    {tech.name.split(' ').map(n => n[0]).join('')}
-                                                </div>
-                                                <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white dark:border-slate-800 ${tech.status === 'emerald' ? 'bg-emerald-500' : tech.status === 'amber' ? 'bg-amber-500' : 'bg-rose-500'}`} />
-                                            </div>
-                                            <div className="text-left">
-                                                <p className="font-bold text-[15px] text-slate-900 dark:text-white leading-none mb-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">{tech.name}</p>
-                                                <div className="flex items-center gap-1.5 mt-1.5">
-                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider ${tech.status === 'emerald' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30' :
-                                                        tech.status === 'amber' ? 'bg-amber-50 text-amber-600 dark:bg-amber-900/30' :
-                                                            'bg-rose-50 text-rose-600 dark:bg-rose-900/30'
-                                                        }`}>
-                                                        {tech.status === 'emerald' ? 'TERSEDIA' : tech.status === 'amber' ? 'SIBUK' : 'PADAT'}
-                                                    </span>
-                                                    <span className="text-[11px] font-bold text-slate-500">
-                                                        • {tech.count} Antrean
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="w-8 h-8 rounded-full bg-slate-50 dark:bg-slate-900 flex items-center justify-center border border-slate-200 dark:border-slate-700 group-hover:bg-blue-500 group-hover:border-blue-500 group-hover:text-white dark:group-hover:bg-blue-600 text-slate-400 transition-all shadow-sm">
-                                            <FiArrowRight />
-                                        </div>
-                                    </motion.button>
-                                ))}
-                            </div>
-                        </motion.div>
+                            </>
+                        )}
                     </div>
-                )}
-            </AnimatePresence>
-
-            {/* Modal Cancel Task */}
-            <AnimatePresence>
-                {cancelTaskModal && (
-                    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-2000 flex items-center justify-center p-4 sm:p-6" onClick={(e) => e.target === e.currentTarget && setCancelTaskModal(null)}>
-                        <motion.div
-                            initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                            animate={{ opacity: 1, scale: 1, y: 0 }}
-                            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                            className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-sm shadow-2xl shadow-red-900/10 border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col relative"
-                        >
-                            {cancelTaskModal.type === 'offset' ? (
-                                <>
-                                    <div className="absolute top-0 right-0 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none" />
-                                    <div className="flex items-start justify-between p-6 pb-2 border-slate-100 dark:border-slate-800/60 shrink-0 relative z-10">
-                                        <div className="flex gap-4">
-                                            <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                                                <FiAlertCircle size={24} />
-                                            </div>
-                                            <div>
-                                                <h3 className="text-sm font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest leading-none mt-1">Informasi Sistem</h3>
-                                                <p className="text-slate-500 dark:text-slate-400 text-xs mt-1">Master SPK #{cancelTaskModal.id}</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="p-6 pt-2 space-y-4 relative z-10 bg-transparent">
-                                        <div className="bg-amber-50 dark:bg-amber-500/10 p-4 rounded-2xl border border-amber-200 dark:border-amber-500/20 text-center">
-                                            <p className="text-xs text-amber-900 dark:text-amber-200 font-medium leading-relaxed">
-                                                Pembatalan untuk Master SPK saat ini dikelola melalui menu <b>Daftar SPK</b> di panel Admin.
-                                            </p>
-                                        </div>
-                                        <div className="mt-6">
-                                            <button
-                                                onClick={() => setCancelTaskModal(null)}
-                                                className="w-full py-3 bg-amber-600 hover:bg-amber-500 text-white font-black rounded-xl shadow-lg shadow-amber-500/20 transition-colors text-sm"
-                                            >
-                                                Tutup & Mengerti
-                                            </button>
-                                        </div>
-                                    </div>
-                                </>
-                            ) : (
-                                <>
-                                    <div className="absolute top-0 right-0 w-48 h-48 bg-red-500/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none" />
-                                    <div className="flex items-start justify-between p-6 pb-2 border-slate-100 dark:border-slate-800/60 shrink-0 relative z-10">
-                                        <div className="flex gap-4">
-                                            <div className="w-12 h-12 rounded-2xl bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
-                                                <FiXCircle size={24} />
-                                            </div>
-                                            <div>
-                                                <h3 className="text-sm font-black text-red-600 dark:text-red-400 uppercase tracking-widest leading-none mt-1">Batalkan Pesanan?</h3>
-                                                <p className="text-slate-500 dark:text-slate-400 text-xs mt-1">No. #{cancelTaskModal.id}</p>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className="p-6 pt-2 space-y-4 relative z-10 bg-transparent">
-                                        <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
-                                            <p className="text-xs text-slate-700 dark:text-slate-300 font-medium">Beban Biaya Pembatalan (Denda)</p>
-                                            {cancelTaskModal.status === 'produksi' ? (
-                                                <>
-                                                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 mb-3 font-medium">Pesanan masih dalam <span className="font-bold">status antrian</span>, pembatalan tidak dikenakan biaya.</p>
-                                                    <div className="w-full bg-slate-100 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-xl py-3 px-4 font-black font-mono text-emerald-600 dark:text-emerald-500 text-center">
-                                                        Rp 0 (GRATIS)
-                                                    </div>
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <p className="text-[10px] text-slate-500 mt-1 mb-3">Pesanan yang sudah mulai <span className="font-bold text-slate-700 dark:text-slate-300">diproses / cetak</span> mungkin dikenakan biaya material.</p>
-                                                    <div className="relative">
-                                                        <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-slate-500">Rp</span>
-                                                        <input
-                                                            type="number"
-                                                            min="0"
-                                                            value={cancelFee === 0 ? '' : cancelFee}
-                                                            onChange={(e) => setCancelFee(parseInt(e.target.value) || 0)}
-                                                            placeholder="0"
-                                                            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl py-3 pl-12 pr-4 font-black font-mono text-slate-900 dark:text-white focus:border-red-500 focus:ring-1 focus:ring-red-500 outline-none transition-all"
-                                                        />
-                                                    </div>
-                                                </>
-                                            )}
-                                        </div>
-
-                                        <div className="flex items-center gap-3 mt-6">
-                                            <button
-                                                onClick={() => setCancelTaskModal(null)}
-                                                className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-sm"
-                                            >
-                                                Kembali
-                                            </button>
-                                            <button
-                                                onClick={handleCancelTask}
-                                                className="flex-[1.5] py-3 bg-red-600 hover:bg-red-500 text-white font-black rounded-xl shadow-lg shadow-red-500/20 transition-colors flex items-center justify-center gap-2 text-sm"
-                                            >
-                                                <FiPrinter size={16} /> Batal & Cetak
-                                            </button>
-                                        </div>
-                                    </div>
-                                </>
-                            )}
-                        </motion.div>
-                    </div>
-                )}
-            </AnimatePresence>
+                </div>
+            )}
         </div>
     );
 }

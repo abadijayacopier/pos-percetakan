@@ -1,0 +1,236 @@
+/* ==========================================================================
+   COUI17 ("Living Flow Design") — Local Font Bundle & Design Token System
+   Strict Purple Ban: Sapphire/Ocean Blue, Sky, Emerald, Amber, Rose, Slate
+   ========================================================================== */
+
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
+
+@import '@fontsource/plus-jakarta-sans/500.css';
+@import '@fontsource/plus-jakarta-sans/600.css';
+@import '@fontsource/plus-jakarta-sans/700.css';
+@import '@fontsource/plus-jakarta-sans/800.css';
+
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import '@fontsource/jetbrains-mono/600.css';
+@import '@fontsource/jetbrains-mono/700.css';
+
+@import '@fontsource/libre-barcode-39/400.css';
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* ---- COUI17 Typography ---- */
+  --font: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-barcode: 'Libre Barcode 39', cursive;
+
+  /* ---- COUI17 Brand & Semantic Palette (Zero Violet/Purple) ---- */
+  --coui-accent: #137fec;
+  --coui-accent-deep: #0b4a8b;
+  --coui-accent-accessible: #0b63c7;
+  --coui-accent-sky: #0284c7;
+  --coui-accent-glow: rgba(19, 127, 236, 0.22);
+
+  --coui-emerald: #10b981;
+  --coui-amber: #f59e0b;
+  --coui-rose: #ef4444;
+  --coui-teal: #14b8a6;
+  --coui-orange: #f97316;
+
+  /* ---- COUI17 Luminous Frosted Glass Surfaces ---- */
+  --coui-bg-canvas: #eef4fb;
+  --coui-ambient-bg:
+    radial-gradient(1100px circle at 0% 0%, rgba(19, 127, 236, 0.12) 0%, transparent 55%),
+    radial-gradient(900px circle at 100% 0%, rgba(14, 165, 233, 0.11) 0%, transparent 50%),
+    radial-gradient(900px circle at 85% 100%, rgba(16, 185, 129, 0.07) 0%, transparent 52%),
+    linear-gradient(180deg, #f3f7fd 0%, #e9f1fa 100%);
+
+  --coui-surface-glass: rgba(255, 255, 255, 0.84);
+  --coui-surface-glass-strong: rgba(255, 255, 255, 0.92);
+  --coui-surface-elevated: rgba(248, 251, 255, 0.90);
+  --coui-surface-muted: rgba(241, 246, 253, 0.82);
+
+  --coui-backdrop-blur: 24px;
+  --coui-backdrop-sat: 180%;
+
+  /* ---- COUI17 Rim-Light & Specular Borders ---- */
+  --coui-rim-light: rgba(255, 255, 255, 0.92);
+  --coui-border-rim: rgba(148, 178, 214, 0.36);
+  --coui-border-subtle: rgba(15, 23, 42, 0.08);
+  --coui-highlight-top: inset 0 1px 0 0 rgba(255, 255, 255, 0.92);
+
+  /* ---- COUI17 Elevation Shadows ---- */
+  --coui-shadow-glass:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.90),
+    0 8px 24px -8px rgba(11, 74, 139, 0.10),
+    0 2px 6px -2px rgba(15, 23, 42, 0.05);
+  --coui-shadow-float:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.94),
+    0 20px 44px -14px rgba(11, 74, 139, 0.18),
+    0 6px 16px -4px rgba(15, 23, 42, 0.08);
+  --coui-shadow-glow: 0 8px 24px -6px rgba(19, 127, 236, 0.30);
+
+  /* ---- COUI17 Continuous Squircle Radii ---- */
+  --coui-radius-xs: 10px;
+  --coui-radius-sm: 12px;
+  --coui-radius-md: 18px;
+  --coui-radius-lg: 26px;
+  --coui-radius-pill: 9999px;
+
+  /* ---- COUI17 Text Hierarchy (>= 4.5:1 on glass) ---- */
+  --coui-text-primary: #0f172a;
+  --coui-text-secondary: #334155;
+  --coui-text-muted: #475569;
+
+  /* ---- Tailwind & Component Token Aliases ---- */
+  --coui-surface: var(--coui-surface-glass);
+  --coui-elevated: var(--coui-surface-elevated);
+  --coui-glass: var(--coui-surface-glass);
+  --coui-border: var(--coui-border-subtle);
+  --coui-rim: var(--coui-border-rim);
+  --coui-glass-bg: var(--coui-surface-glass);
+  --coui-glass-elevated: var(--coui-surface-elevated);
+  --coui-glass-blur: var(--coui-backdrop-blur);
+  --coui-glass-sat: var(--coui-backdrop-sat);
+  --coui-rim-border: var(--coui-border-rim);
+  --coui-rim-inner: var(--coui-highlight-top);
+
+  /* ---- Legacy Compatibility Aliases (SettingsPage, Swal, Recharts, Print) ---- */
+  --color-primary: #137fec;
+  --color-primary-light: #38bdf8;
+  --color-primary-dark: #0b4a8b;
+  --color-background-light: #eef4fb;
+  --color-background-dark: #070d18;
+
+  --primary: #137fec;
+  --primary-light: #38bdf8;
+  --primary-dark: #0b4a8b;
+  --primary-glow: rgba(19, 127, 236, 0.22);
+
+  --accent: #10b981;
+  --accent-light: #34d399;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --info: #0ea5e9;
+
+  --surface-page: var(--coui-bg-canvas);
+  --surface-card: var(--coui-surface-glass-strong);
+
+  --bg-primary: var(--coui-bg-canvas);
+  --bg-secondary: #ffffff;
+  --bg-card: var(--coui-surface-glass-strong);
+  --bg-card-hover: rgba(255, 255, 255, 0.96);
+  --bg-glass: var(--coui-surface-glass);
+  --bg-input: rgba(241, 245, 249, 0.88);
+  --bg-sidebar: rgba(255, 255, 255, 0.90);
+  --bg-modal: rgba(255, 255, 255, 0.94);
+
+  --border: var(--coui-border-subtle);
+  --border-active: rgba(19, 127, 236, 0.55);
+
+  --text-primary: var(--coui-text-primary);
+  --text-secondary: var(--coui-text-secondary);
+  --text-muted: var(--coui-text-muted);
+
+  --glass-blur: var(--coui-backdrop-blur);
+  --glass-bg: var(--coui-surface-glass);
+  --glass-border: var(--coui-border-rim);
+  --glass-shadow: var(--coui-shadow-glass);
+
+  --radius-card: var(--coui-radius-md);
+  --radius: var(--coui-radius-sm);
+  --radius-sm: var(--coui-radius-xs);
+  --radius-lg: var(--coui-radius-md);
+  --radius-xl: var(--coui-radius-lg);
+  --radius-full: var(--coui-radius-pill);
+
+  --transition: 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-slow: 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+
+  --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
+  --shadow: 0 6px 16px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
+  --shadow-lg: var(--coui-shadow-float);
+  --shadow-glow: var(--coui-shadow-glow);
+  --shadow-premium: var(--coui-shadow-float);
+
+  --scrollbar-bg: rgba(15, 23, 42, 0.04);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.18);
+}
+
+.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --coui-bg-canvas: #070d18;
+  --coui-ambient-bg:
+    radial-gradient(1100px circle at 0% 0%, rgba(19, 127, 236, 0.16) 0%, transparent 55%),
+    radial-gradient(900px circle at 100% 0%, rgba(14, 165, 233, 0.12) 0%, transparent 50%),
+    radial-gradient(900px circle at 85% 100%, rgba(20, 184, 166, 0.08) 0%, transparent 52%),
+    linear-gradient(180deg, #070d18 0%, #0b1424 100%);
+
+  --coui-surface-glass: rgba(15, 26, 44, 0.78);
+  --coui-surface-glass-strong: rgba(17, 29, 49, 0.86);
+  --coui-surface-elevated: rgba(22, 36, 58, 0.84);
+  --coui-surface-muted: rgba(12, 22, 38, 0.74);
+
+  --coui-rim-light: rgba(148, 197, 255, 0.16);
+  --coui-border-rim: rgba(96, 165, 250, 0.20);
+  --coui-border-subtle: rgba(255, 255, 255, 0.09);
+  --coui-highlight-top: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+
+  --coui-shadow-glass:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.10),
+    0 12px 32px -10px rgba(0, 0, 0, 0.55),
+    0 2px 8px -2px rgba(0, 0, 0, 0.35);
+  --coui-shadow-float:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
+    0 24px 56px -14px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(56, 189, 248, 0.12);
+  --coui-shadow-glow: 0 10px 28px -6px rgba(19, 127, 236, 0.38);
+
+  --coui-text-primary: #f8fafc;
+  --coui-text-secondary: #cbd5e1;
+  --coui-text-muted: #94a3b8;
+
+  /* Legacy Dark Compatibility Aliases */
+  --surface-page: #070d18;
+  --surface-card: #111d31;
+
+  --bg-primary: #070d18;
+  --bg-secondary: #111d31;
+  --bg-card: rgba(17, 29, 49, 0.84);
+  --bg-card-hover: rgba(22, 36, 58, 0.92);
+  --bg-glass: rgba(15, 26, 44, 0.78);
+  --bg-input: rgba(255, 255, 255, 0.06);
+  --bg-sidebar: rgba(11, 20, 36, 0.88);
+  --bg-modal: rgba(13, 23, 38, 0.94);
+
+  --border: rgba(255, 255, 255, 0.09);
+  --border-active: rgba(56, 189, 248, 0.55);
+
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  --scrollbar-bg: rgba(255, 255, 255, 0.04);
+  --scrollbar-thumb: rgba(148, 163, 184, 0.24);
+}
+
+/* ---- Global Reduced Motion Guard ---- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

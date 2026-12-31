@@ -1,11 +1,7 @@
 import { useState, useEffect } from 'react';
 import api from '../services/api';
+import { formatDate, formatCurrency } from '../utils';
 import { FiCpu, FiPrinter, FiArrowLeft, FiPhone, FiMapPin, FiGlobe, FiMail, FiCheckCircle, FiInfo, FiSettings, FiUser, FiZap } from 'react-icons/fi';
-
-const formatDate = (dateStr) => {
-    if (!dateStr) return '-';
-    return new Date(dateStr).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
-};
 
 export default function ServiceInvoicePage({ onNavigate, pageState, serviceId: propServiceId }) {
     const serviceId = propServiceId || pageState?.serviceId || null;
@@ -171,8 +167,6 @@ export default function ServiceInvoicePage({ onNavigate, pageState, serviceId: p
             document.head.removeChild(style);
         };
     }, []);
-
-    const formatCurrency = (v) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(v || 0);
 
     if (loading) return <div className="p-20 text-center font-bold font-jakarta">Memuat Invoice...</div>;
     if (!service) return (

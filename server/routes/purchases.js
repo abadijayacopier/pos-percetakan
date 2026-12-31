@@ -1,32 +1,16 @@
 const express = require('express');
 const router = express.Router();
-const { masterPool } = require('../config/database');
-const { verifyToken, requireRole } = require('../middleware/auth');
-const { z } = require('zod');
 const crypto = require('crypto');
-
-const purchaseSchema = z.object({
-    supplier_id: z.preprocess(v => (v === '' || v === undefined) ? null : v, z.string().nullable().optional()),
-    supplier_name: z.string().optional().default('Umum'),
-    date: z.string().optional(),
-    total_amount: z.coerce.number().min(0, "Total harus positif"),
-    payment_status: z.enum(['lunas', 'hutang']).optional().default('lunas'),
-    notes: z.string().optional().nullable(),
-    items: z.array(z.object({
-        type: z.enum(['product', 'material']),
-        id: z.string().min(1, "ID item wajib"),
-        name: z.string().min(1, "Nama item wajib"),
-        qty: z.coerce.number().positive("Jumlah wajib positif"),
-        cost: z.coerce.number().min(0, "Harga modal wajib positif"),
-        subtotal: z.coerce.number().min(0, "Subtotal wajib positif"),
-        unit: z.string().optional()
-    }).passthrough()).min(1, "Minimal harus ada satu item")
-}).passthrough();
+const { sqlGreatestZero, getConfigState } = require('../config/database');
+const { verifyToken, requireRole } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+const { purchaseSchema } = require('../validations/purchaseSchema');
+const { getJakartaTimestamp } = require('../utils/timezone');
 
 // GET all purchases
 router.get('/', verifyToken, async (req, res) => {
     try {
-        const [rows] = await req.db.query('SELECT * FROM purchases ORDER BY created_at DESC');
+        const [rows] = await req.db.query('SELECT * FROM purchases ORDER BY created_at DESC, id DESC');
         res.json(rows);
     } catch (err) {
         res.status(500).json({ message: 'Server Error' });
@@ -47,64 +31,111 @@ router.get('/:id', verifyToken, async (req, res) => {
 });
 
 // POST new purchase
-router.post('/', verifyToken, requireRole(['admin', 'kasir']), async (req, res) => {
+router.post('/', verifyToken, requireRole(['admin', 'kasir']), validate(purchaseSchema), async (req, res) => {
     const conn = await req.db.getConnection();
+    let txStarted = false;
+
     try {
-        const validatedData = purchaseSchema.parse(req.body);
-        const { supplier_id, supplier_name, date, total_amount, payment_status, notes, items } = validatedData;
+        const { supplier_id, supplier_name, date, total_amount, payment_status, notes, items } = req.body;
+        const purchaseDate = date || getJakartaTimestamp();
+        const cfDate = purchaseDate.slice(0, 10);
 
         await conn.beginTransaction();
-        const purchase_id = 'PURC-' + crypto.randomUUID().split('-')[0].toUpperCase() + '-' + Date.now().toString().slice(-4);
-        const invoice_no = 'INV-' + Date.now().toString().slice(-6);
+        txStarted = true;
+
+        let resolvedSupplierName = supplier_name || 'Umum';
+        if (supplier_id) {
+            const [supRows] = await conn.query('SELECT id, name FROM suppliers WHERE id = ?', [supplier_id]);
+            if (supRows.length === 0) {
+                await conn.rollback();
+                txStarted = false;
+                return res.status(404).json({ message: 'Supplier tidak ditemukan' });
+            }
+            if (!supplier_name || supplier_name === 'Umum') {
+                resolvedSupplierName = supRows[0].name;
+            }
+        }
+
+        const purchase_id = 'PURC-' + crypto.randomUUID().slice(0, 8).toUpperCase() + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
+        const invoice_no = 'INV-' + Date.now().toString().slice(-6) + '-' + crypto.randomBytes(3).toString('hex').toUpperCase();
 
         await conn.query(
-            `INSERT INTO purchases (id, invoice_no, supplier_id, supplier_name, date, total_amount, payment_status, notes, user_id) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [purchase_id, invoice_no, supplier_id || null, supplier_name, date || new Date(), total_amount, payment_status, notes || null, req.user.id]
+            `INSERT INTO purchases (id, invoice_no, supplier_id, supplier_name, date, total_amount, payment_status, notes, user_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+            [purchase_id, invoice_no, supplier_id || null, resolvedSupplierName, purchaseDate, total_amount, payment_status, notes || null, req.user.id]
         );
 
         for (const item of items) {
-            await conn.query(
-                `INSERT INTO purchase_items (purchase_id, item_type, item_id, item_name, qty, unit_cost, subtotal)
-                VALUES (?, ?, ?, ?, ?, ?, ?)`,
-                [purchase_id, item.type, item.id, item.name, item.qty, item.cost, item.subtotal]
-            );
-
             if (item.type === 'product') {
-                await conn.query('UPDATE products SET stock = stock + ?, buy_price = ? WHERE id = ?', [item.qty, item.cost, item.id]);
+                const [upd] = await conn.query(
+                    'UPDATE products SET stock = stock + ?, buy_price = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND COALESCE(is_deleted, 0) = 0',
+                    [item.qty, item.cost, item.id]
+                );
+                if (upd.affectedRows === 0) {
+                    await conn.rollback();
+                    txStarted = false;
+                    return res.status(404).json({ message: 'Produk tidak ditemukan' });
+                }
+
                 await conn.query(
-                    `INSERT INTO stock_movements (product_id, type, qty, reference, notes) VALUES (?, 'in', ?, ?, 'Restock Barang Masuk')`,
+                    `INSERT INTO purchase_items (purchase_id, item_type, item_id, item_name, qty, unit_cost, subtotal)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                    [purchase_id, item.type, item.id, item.name, item.qty, item.cost, item.subtotal]
+                );
+
+                await conn.query(
+                    `INSERT INTO stock_movements (product_id, type, qty, reference, notes, date, created_at)
+                     VALUES (?, 'in', ?, ?, 'Restock Barang Masuk', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
                     [item.id, item.qty, purchase_id]
                 );
             } else if (item.type === 'material') {
-                await conn.query('UPDATE materials SET stok_saat_ini = stok_saat_ini + ?, harga_modal = ? WHERE id = ?', [item.qty, item.cost, item.id]);
+                const [upd] = await conn.query(
+                    'UPDATE materials SET stok_saat_ini = stok_saat_ini + ?, harga_modal = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND is_active = 1',
+                    [item.qty, item.cost, item.id]
+                );
+                if (upd.affectedRows === 0) {
+                    await conn.rollback();
+                    txStarted = false;
+                    return res.status(404).json({ message: 'Bahan tidak ditemukan' });
+                }
+
                 await conn.query(
-                    `INSERT INTO material_movements (material_id, tipe, jumlah, satuan, referensi, catatan, user_id) VALUES (?, 'masuk', ?, ?, ?, 'Restock Barang Masuk', ?)`,
+                    `INSERT INTO purchase_items (purchase_id, item_type, item_id, item_name, qty, unit_cost, subtotal)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                    [purchase_id, item.type, item.id, item.name, item.qty, item.cost, item.subtotal]
+                );
+
+                await conn.query(
+                    `INSERT INTO material_movements (material_id, tipe, jumlah, satuan, referensi, catatan, user_id, tanggal, created_at)
+                     VALUES (?, 'masuk', ?, ?, ?, 'Restock Barang Masuk', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
                     [item.id, item.qty, item.unit || 'pcs', purchase_id, req.user.id]
                 );
             }
         }
 
         if (payment_status === 'lunas' && total_amount > 0) {
-            const cfId = 'cf' + Date.now();
-            const cfDate = date ? date.split('T')[0] : new Date().toISOString().split('T')[0];
+            const cfId = 'cf-' + crypto.randomUUID();
             await conn.query(
                 `INSERT INTO cash_flow (id, date, type, category, amount, description, reference_id)
-                VALUES (?, ?, 'out', 'Pembelian', ?, ?, ?)`,
-                [cfId, cfDate, total_amount, `Pembelian ${supplier_name} - ${invoice_no}`, purchase_id]
+                 VALUES (?, ?, 'out', 'Pembelian', ?, ?, ?)`,
+                [cfId, cfDate, total_amount, `Pembelian ${resolvedSupplierName} - ${invoice_no}`, purchase_id]
             );
         }
 
         await conn.query(
             'INSERT INTO activity_log (user_id, user_name, action, detail) VALUES (?, ?, ?, ?)',
-            [req.user.id, req.user.name, 'ADD_PURCHASE', `Pembelian ${invoice_no} total Rp ${total_amount.toLocaleString('id-ID')} dari ${supplier_name}`]
+            [req.user.id, req.user.name, 'ADD_PURCHASE', `Pembelian ${invoice_no} total Rp ${total_amount.toLocaleString('id-ID')} dari ${resolvedSupplierName}`]
         );
 
         await conn.commit();
-        res.status(201).json({ message: 'Pembelian berhasil dicatat', id: purchase_id });
+        txStarted = false;
+        res.status(201).json({ message: 'Pembelian berhasil dicatat', id: purchase_id, invoice_no });
     } catch (err) {
-        await conn.rollback();
-        res.status(500).json({ message: 'Gagal mencatat pembelian', error: err.message });
+        if (txStarted) {
+            try { await conn.rollback(); } catch (_) {}
+        }
+        console.error('Purchase POST error:', err);
+        res.status(500).json({ message: 'Gagal mencatat pembelian' });
     } finally {
         conn.release();
     }
@@ -113,20 +144,36 @@ router.post('/', verifyToken, requireRole(['admin', 'kasir']), async (req, res) 
 // DELETE a purchase
 router.delete('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
     const conn = await req.db.getConnection();
+    let txStarted = false;
+
     try {
         const purchaseId = req.params.id;
+        const { dialect } = getConfigState();
+
+        await conn.beginTransaction();
+        txStarted = true;
+
         const [purchases] = await conn.query('SELECT * FROM purchases WHERE id = ?', [purchaseId]);
-        if (purchases.length === 0) return res.status(404).json({ message: 'Pembelian tidak ditemukan' });
+        if (purchases.length === 0) {
+            await conn.rollback();
+            txStarted = false;
+            return res.status(404).json({ message: 'Pembelian tidak ditemukan' });
+        }
 
         const purchase = purchases[0];
-        await conn.beginTransaction();
-
         const [items] = await conn.query('SELECT * FROM purchase_items WHERE purchase_id = ?', [purchaseId]);
+
         for (const item of items) {
             if (item.item_type === 'product') {
-                await conn.query('UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?', [item.qty, item.item_id]);
+                await conn.query(
+                    `UPDATE products SET stock = ${sqlGreatestZero('stock - ?', dialect)}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+                    [item.qty, item.item_id]
+                );
             } else if (item.item_type === 'material') {
-                await conn.query('UPDATE materials SET stok_saat_ini = MAX(0, stok_saat_ini - ?) WHERE id = ?', [item.qty, item.item_id]);
+                await conn.query(
+                    `UPDATE materials SET stok_saat_ini = ${sqlGreatestZero('stok_saat_ini - ?', dialect)}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+                    [item.qty, item.item_id]
+                );
             }
         }
 
@@ -140,10 +187,14 @@ router.delete('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
         );
 
         await conn.commit();
+        txStarted = false;
         res.json({ message: 'Pembelian berhasil dihapus' });
     } catch (err) {
-        await conn.rollback();
-        res.status(500).json({ message: 'Gagal menghapus pembelian', error: err.message });
+        if (txStarted) {
+            try { await conn.rollback(); } catch (_) {}
+        }
+        console.error('Purchase DELETE error:', err);
+        res.status(500).json({ message: 'Gagal menghapus pembelian' });
     } finally {
         conn.release();
     }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import Swal from 'sweetalert2';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
-import { generateRawReceipt, printViaBluetooth, initQZ, printViaQZ, formatDateTime } from '../utils';
+import { generateRawReceipt, printViaBluetooth, initQZ, printViaQZ, formatNumber as formatCurrency } from '../utils';
 import { FiPrinter, FiArrowLeft, FiPlus, FiCheck } from 'react-icons/fi';
 import ReceiptProMax from '../components/ReceiptProMax';
 
@@ -192,10 +192,6 @@ export default function PrintReceiptPage({ onNavigate, receipt, transactionId, p
         );
     }
 
-    const formatCurrency = (amount) => {
-        return new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(amount);
-    };
-
     const handleDirectPrint = async () => {
         if (!receiptData) return;
 
@@ -380,7 +376,7 @@ export default function PrintReceiptPage({ onNavigate, receipt, transactionId, p
             {/* Ambient Background Glow (Preview Only) */}
             <div className="fixed inset-0 pointer-events-none overflow-hidden no-print">
                 <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-blue-500/5 rounded-full blur-[120px]" />
-                <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-indigo-500/5 rounded-full blur-[120px]" />
+                <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-sky-500/5 rounded-full blur-[120px]" />
             </div>
 
             {/* Action Bar (No Print) */}

@@ -59,7 +59,7 @@ const SalarySlipProMax = ({ salary, period, storeSettings }) => {
                     </div>
                     <div className="text-right">
                         <div className="flex items-center gap-2 text-[10px] font-black text-slate-500">
-                            <FiCalendar className="text-indigo-500" />
+                            <FiCalendar className="text-blue-500" />
                             <span>{period.month} / {period.year}</span>
                         </div>
                         <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mt-1">ID: #{salary.id.toString().slice(-6).toUpperCase()}</p>
@@ -70,7 +70,7 @@ const SalarySlipProMax = ({ salary, period, storeSettings }) => {
                     {/* Employee Info Bar - More Compact */}
                     <div className="grid grid-cols-2 gap-4 py-3 bg-slate-50/50 dark:bg-slate-800/30 print:bg-white rounded-2xl px-5 border border-slate-100 dark:border-slate-800 print:border-slate-300">
                         <div className="flex items-center gap-3">
-                            <div className="size-8 rounded-lg bg-indigo-100 dark:bg-indigo-500/10 print:bg-slate-100 flex items-center justify-center text-indigo-600 print:text-slate-900">
+                            <div className="size-8 rounded-lg bg-blue-100 dark:bg-blue-500/10 print:bg-slate-100 flex items-center justify-center text-blue-600 print:text-slate-900">
                                 <FiUser size={14} />
                             </div>
                             <div>
@@ -93,8 +93,8 @@ const SalarySlipProMax = ({ salary, period, storeSettings }) => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                         {/* Earnings */}
                         <div className="space-y-3">
-                            <h3 className="text-[9px] font-black text-indigo-500 uppercase tracking-[0.2em] flex items-center gap-2">
-                                <span className="w-4 h-[1.5px] bg-indigo-500 rounded-full"></span>
+                            <h3 className="text-[9px] font-black text-blue-500 uppercase tracking-[0.2em] flex items-center gap-2">
+                                <span className="w-4 h-[1.5px] bg-blue-500 rounded-full"></span>
                                 Penerimaan
                             </h3>
                             <div className="space-y-1">
@@ -104,9 +104,9 @@ const SalarySlipProMax = ({ salary, period, storeSettings }) => {
                                         <span className="text-xs font-black text-slate-900 dark:text-white italic">{formatRupiah(item.value)}</span>
                                     </div>
                                 ))}
-                                <div className="flex justify-between items-center pt-2 mt-1 border-t border-indigo-100 dark:border-indigo-900/50">
+                                <div className="flex justify-between items-center pt-2 mt-1 border-t border-blue-100 dark:border-blue-900/50">
                                     <span className="text-[10px] font-black text-slate-400 uppercase">Subtotal</span>
-                                    <span className="text-sm font-black text-indigo-600 italic">{formatRupiah(totalEarnings)}</span>
+                                    <span className="text-sm font-black text-blue-600 italic">{formatRupiah(totalEarnings)}</span>
                                 </div>
                             </div>
                         </div>
@@ -140,7 +140,7 @@ const SalarySlipProMax = ({ salary, period, storeSettings }) => {
                     <div className="py-2">
                         <div className="bg-slate-900 dark:bg-slate-800 print:bg-white print:border-2 print:border-slate-950 px-6 py-4 rounded-2xl flex justify-between items-center relative overflow-hidden">
                             <div className="relative z-10">
-                                <p className="text-[8px] font-black text-indigo-300 print:text-slate-500 uppercase tracking-[0.3em] mb-0.5">Take Home Pay</p>
+                                <p className="text-[8px] font-black text-sky-300 print:text-slate-500 uppercase tracking-[0.3em] mb-0.5">Take Home Pay</p>
                                 <h4 className="text-2xl font-black italic tracking-tighter text-white print:text-slate-950">{formatRupiah(salary.net_salary)}</h4>
                             </div>
                             <div className="flex items-center gap-3">
@@ -151,7 +151,7 @@ const SalarySlipProMax = ({ salary, period, storeSettings }) => {
                                 <div className="no-print">
                                     <button 
                                         onClick={handlePrint}
-                                        className="bg-indigo-600 text-white px-4 py-2 rounded-xl font-black uppercase tracking-widest text-[9px] hover:bg-indigo-500 transition-all flex items-center gap-2 shadow-lg shadow-indigo-500/20"
+                                        className="bg-blue-600 text-white px-4 py-2 rounded-xl font-black uppercase tracking-widest text-[9px] hover:bg-blue-500 transition-all flex items-center gap-2 shadow-lg shadow-blue-500/20"
                                     >
                                         <FiPrinter size={12} /> Print
                                     </button>

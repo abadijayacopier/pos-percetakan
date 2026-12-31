@@ -3,17 +3,14 @@ import api from '../services/api';
 import Swal from 'sweetalert2';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { useTheme } from '../contexts/ThemeContext';
-import { formatDateTime, printViaBluetooth, listQZPrinters } from '../utils';
+import { listQZPrinters } from '../utils';
 import Modal from '../components/Modal';
-import { motion, AnimatePresence } from 'framer-motion';
 import { FiSettings, FiFile, FiUsers, FiPrinter, FiEdit, FiTrash2, FiPlus, FiSave, FiPackage, FiCpu, FiDollarSign, FiFileText, FiSearch, FiClock, FiCheckCircle, FiAlertCircle, FiX, FiDownload, FiUpload, FiRefreshCw, FiCheck, FiTruck, FiCalendar, FiMessageCircle, FiHome, FiBriefcase, FiStar, FiBox, FiActivity, FiLayers, FiList, FiChevronRight, FiChevronDown, FiEye, FiEyeOff, FiBook, FiTag, FiInfo, FiFolder, FiZap, FiSun, FiMoon, FiMonitor, FiImage, FiShield, FiKey, FiSend, FiDatabase, FiCloud, FiCreditCard } from 'react-icons/fi';
 import ActivationModal from '../components/ActivationModal';
 import GeneralSettings from '../components/settings/GeneralSettings';
 import PrinterSettings from '../components/settings/PrinterSettings';
 import UserManagement from '../components/settings/UserManagement';
 import HardwareSettings from '../components/settings/HardwareSettings';
-import PricingSettings from '../components/settings/PricingSettings';
 import LandingSettings from '../components/settings/LandingSettings';
 import LogSettings from '../components/settings/LogSettings';
 import WhatsAppSettings from '../components/settings/WhatsAppSettings';
@@ -24,19 +21,26 @@ import MemberCardSettings from '../components/settings/MemberCardSettings';
 import { resizeImage } from '../utils';
 
 
-export default function SettingsPage({ onNavigate, pageState }) {
+const HUB_COLOR_MAP = {
+    blue: 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400',
+    sky: 'bg-sky-50 dark:bg-sky-900/30 text-sky-600 dark:text-sky-400',
+    emerald: 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400',
+    orange: 'bg-orange-50 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400',
+    rose: 'bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400',
+    teal: 'bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400',
+    amber: 'bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
+    slate: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300',
+};
+
+export default function SettingsPage({ pageState }) {
     const { user, updateUser } = useAuth();
     const { showToast } = useToast();
-    const themeCtx = useTheme();
     const isAdmin = user?.role === 'admin' || user?.role === 'pemilik';
 
     // Core states
     const [activeTab, setActiveTab] = React.useState(pageState?.tab || 'hub');
-    const [isMobile, setIsMobile] = React.useState(window.innerWidth < 768);
-    const [loading, setLoading] = React.useState(true);
 
     // Data States
-    const [fotocopyPrices, setFotocopyPrices] = React.useState([]);
     const [users, setUsers] = React.useState([]);
     const [printPrices, setPrintPrices] = React.useState([]);
     const [bindPrices, setBindPrices] = React.useState([]);
@@ -112,12 +116,6 @@ export default function SettingsPage({ onNavigate, pageState }) {
     const [editUser, setEditUser] = React.useState(null);
     const [userForm, setUserForm] = React.useState({ name: '', username: '', password: '', role: 'kasir', isActive: true });
 
-    // Price Pagination States
-    const [fcPage, setFcPage] = React.useState(1);
-    const [printPage, setPrintPage] = React.useState(1);
-    const [bindPage, setBindPage] = React.useState(1);
-    const pageSize = 10;
-
     const [logPage, setLogPage] = React.useState(1);
     const [logPageSize] = React.useState(15);
     const [allLogs, setAllLogs] = React.useState([]);
@@ -126,13 +124,6 @@ export default function SettingsPage({ onNavigate, pageState }) {
         return allLogs.slice(start, start + logPageSize);
     }, [allLogs, logPage, logPageSize]);
     const totalLogPages = Math.ceil(allLogs.length / logPageSize);
-
-    // Effects
-    React.useEffect(() => {
-        const handleResize = () => setIsMobile(window.innerWidth < 768);
-        window.addEventListener('resize', handleResize);
-        return () => window.removeEventListener('resize', handleResize);
-    }, []);
 
     // Handle Deep Linking / Navigation State
     React.useEffect(() => {
@@ -154,19 +145,16 @@ export default function SettingsPage({ onNavigate, pageState }) {
 
     const loadSettings = async () => {
         try {
-            setLoading(true);
-            const [settingsRes, usersRes, logsRes, fcRes, printRes] = await Promise.all([
+            const [settingsRes, usersRes, logsRes, printRes] = await Promise.all([
                 api.get('/settings').catch(() => ({ data: [] })),
                 api.get('/users').catch(() => ({ data: [] })),
                 api.get('/settings/logs').catch(() => ({ data: [] })),
-                api.get('/transactions/fotocopy-prices').catch(() => ({ data: [] })),
                 api.get('/print/printers').catch(() => ({ data: [] }))
             ]);
 
             const sMap = {};
             settingsRes.data.forEach(s => { sMap[s.key] = s.value; });
 
-            setFotocopyPrices(fcRes.data || []);
             setSystemPrinters(printRes.data || []);
             setUsers(usersRes.data || []);
             setAllLogs(logsRes.data || []);
@@ -234,8 +222,6 @@ export default function SettingsPage({ onNavigate, pageState }) {
         } catch (error) {
             console.error(error);
             showToast('Gagal memuat data dari server', 'error');
-        } finally {
-            setLoading(false);
         }
     };
 
@@ -265,7 +251,7 @@ export default function SettingsPage({ onNavigate, pageState }) {
                 await api.delete('/settings/license');
                 showToast('Lisensi berhasil direset', 'success');
                 loadLicenseStatus();
-            } catch (error) {
+            } catch {
                 showToast('Gagal mereset lisensi', 'error');
             }
         }
@@ -291,28 +277,8 @@ export default function SettingsPage({ onNavigate, pageState }) {
         try {
             const res = await api.get('/users');
             setUsers(res.data);
-        } catch { }
-    };
-
-    const updateFotocopyPrice = async (id, newPrice) => {
-        try {
-            await api.put(`/transactions/fotocopy-prices/${id}`, { price: parseInt(newPrice) });
-            showToast('Harga berhasil diupdate!', 'success');
-            const res = await api.get('/transactions/fotocopy-prices');
-            setFotocopyPrices(res.data);
-        } catch { showToast('Gagal update harga', 'error'); }
-    };
-
-    const saveAllFotocopyPrices = async () => {
-        try {
-            await api.post('/transactions/fotocopy-prices/bulk', fotocopyPrices);
-            showToast('Semua harga fotocopy berhasil disimpan!', 'success');
-            const res = await api.get('/transactions/fotocopy-prices');
-            setFotocopyPrices(res.data);
-        } catch (error) {
-            console.error('Error in saveAllFotocopyPrices:', error);
-            const errMsg = error.response?.data?.message || error.message || 'Unknown error';
-            showToast(`Gagal: ${errMsg}`, 'error');
+        } catch {
+            /* ignore */
         }
     };
 
@@ -457,7 +423,7 @@ export default function SettingsPage({ onNavigate, pageState }) {
             link.click();
             showToast('Backup berhasil diunduh!', 'success');
 
-        } catch (error) {
+        } catch {
             showToast('Gagal melakukan backup', 'error');
         }
     };
@@ -486,20 +452,23 @@ export default function SettingsPage({ onNavigate, pageState }) {
             await api.post('/settings/restore', formData);
             showToast('Data berhasil dipulihkan! Halaman akan direfresh.', 'success');
             setTimeout(() => window.location.reload(), 2000);
-        } catch (error) {
+        } catch {
             showToast('Gagal memulihkan data', 'error');
         }
     };
 
-    const resetData = () => {
-        if (confirm('PERINGATAN: Fitur reset manual via endpoint dinonaktifkan di mode MySQL. Hubungi administrator database.')) {
-            showToast('Proses dibatalkan', 'info');
-        }
+    const resetData = async () => {
+        await Swal.fire({
+            icon: 'warning',
+            title: 'Fitur Dinonaktifkan',
+            text: 'Fitur reset manual via endpoint dinonaktifkan di mode MySQL. Hubungi administrator database.',
+            confirmButtonColor: '#2563eb'
+        });
+        showToast('Proses dibatalkan', 'info');
     };
 
     const TABS = [
         { id: 'general', icon: <FiSettings />, text: 'Umum', adminOnly: true },
-        { id: 'fotocopy', icon: <FiFile />, text: 'Layanan & Harga', adminOnly: true },
         { id: 'landing', icon: <FiImage />, text: 'Landing Page', adminOnly: true },
         { id: 'users', icon: <FiUsers />, text: isAdmin ? 'Users' : 'Profil Saya' },
         { id: 'printer', icon: <FiPrinter />, text: 'Printer & Nota', adminOnly: true },
@@ -515,111 +484,80 @@ export default function SettingsPage({ onNavigate, pageState }) {
     ].filter(t => !t.adminOnly || isAdmin);
 
     return (
-        <div className="flex-1 min-w-0 bg-slate-50 dark:bg-slate-900 min-h-screen text-slate-800 dark:text-slate-100 font-display transition-colors pb-10">
+        <div className="p-3 sm:p-5 space-y-4 max-w-[1600px] mx-auto">
             {/* Header */}
-            <header className="px-6 py-6 md:px-8 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-                <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold text-xl">
-                        <FiSettings size={24} />
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                    <div className="size-9 rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                        <FiSettings size={18} />
                     </div>
                     <div>
-                        <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">{isAdmin ? 'Pengaturan Sistem' : 'Profil & Keamanan'}</h1>
-                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                            {isAdmin ? 'Kelola harga layanan, identitas toko, dan perangkat keras' : 'Kelola informasi profil dan kata sandi Anda'}
+                        <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+                            {isAdmin ? 'Pengaturan Sistem' : 'Profil & Keamanan'}
+                        </h1>
+                        <p className="text-xs text-slate-500">
+                            {isAdmin ? 'Kelola harga layanan, identitas toko, integrasi & perangkat keras' : 'Kelola informasi profil dan kata sandi Anda'}
                         </p>
                     </div>
                 </div>
-            </header>
-
-            <main className="max-w-[1400px] mx-auto px-4 md:px-8 py-8">
-
-                {activeTab === 'hub' ? (
-                    <div className="max-w-7xl mx-auto">
-                        {/* Header Hub */}
-                        <div className="mb-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
-                            <div>
-                                <h1 className="text-4xl font-black text-slate-800 dark:text-white tracking-tight uppercase">
-                                    {isAdmin ? 'Pengaturan' : 'Profil'} <span className="text-blue-600">{isAdmin ? 'Sistem' : 'Saya'}</span>
-                                </h1>
-                                <p className="text-slate-500 mt-2 font-medium uppercase">{isAdmin ? 'KONFIGURASI PARAMETER OPERASIONAL POS ABADI JAYA' : 'Pusat Keamanan & Informasi Akun'}</p>
-                            </div>
-                        </div>
-
-                        {/* Hub Grid */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                            {[
-                                { id: 'general', title: 'PENGATURAN UMUM', desc: 'Identitas toko, alamat, dan pengaturan pajak.', icon: <FiHome />, color: 'blue', adminOnly: true },
-                                { id: 'fotocopy', title: 'TARIF & BIAYA', desc: 'Harga fotocopy, cetak, desain, dan jilid.', icon: <FiDollarSign />, color: 'indigo', adminOnly: true },
-                                { id: 'printer', title: 'PRINTER & NOTA', desc: 'Setting printer, ukuran struk, dan logo nota.', icon: <FiPrinter />, color: 'emerald', adminOnly: true },
-                                { id: 'users', title: isAdmin ? 'MANAJEMEN PENGGUNA' : 'PROFIL SAYA', desc: isAdmin ? 'Kelola akun staf, kasir, dan admin.' : 'Lihat dan ubah informasi akun Anda.', icon: <FiUsers />, color: 'orange' },
-                                { id: 'landing', title: 'TAMPILAN & LANDING', desc: 'Logo website, favicon, dan galeri depan.', icon: <FiImage />, color: 'rose', adminOnly: true },
-                                { id: 'payment', title: 'PEMBAYARAN & QRIS', desc: 'Midtrans, Bank, dan Dana (QRIS Dinamis).', icon: <FiZap />, color: 'cyan', adminOnly: true },
-                                { id: 'log', title: 'AUDIT LOG SYSTEM', desc: 'Riwayat aktivitas staf dan sistem.', icon: <FiActivity />, color: 'slate', adminOnly: true },
-                                { id: 'hardware', title: 'PERANGKAT KERAS', desc: 'Setting IP Fingerprint dan perangkat.', icon: <FiCpu />, color: 'purple', adminOnly: true },
-                                { id: 'whatsapp', title: 'WHATSAPP GATEWAY', desc: 'Konfigurasi API WA & Template Pesan.', icon: <FiMessageCircle />, color: 'emerald', adminOnly: true },
-                                { id: 'telegram', title: 'TELEGRAM INTEGRATION', desc: 'Robot Notifikasi & Monitoring Sistem.', icon: <FiSend />, color: 'sky', adminOnly: true },
-                                { id: 'cdn', title: 'CDN & CLOUD STORAGE', desc: 'Konfigurasi Cloudflare R2 dan custom domain CDN.', icon: <FiDatabase />, color: 'blue', adminOnly: true },
-                                { id: 'backup', title: 'BACKUP & RESTORE', desc: 'Cadangkan dan pulihkan database sistem.', icon: <FiSave />, color: 'teal', adminOnly: true },
-                                { id: 'license', title: 'LISENSI & KEAMANAN', desc: 'Status aktivasi dan lisensi aplikasi.', icon: <FiShield />, color: 'red', adminOnly: true },
-                                { id: 'member-card', title: 'KARTU MEMBER', desc: 'Cetak kartu member pelanggan (ID Card 86×54mm).', icon: <FiCreditCard />, color: 'sky', adminOnly: true },
-                                { id: 'system', title: 'SYSTEM UPDATE', desc: 'Cek pembaruan sistem dan versi aplikasi.', icon: <FiRefreshCw />, color: 'blue', protected: true, adminOnly: true },
-                            ].filter(cat => (!cat.protected || (cat.protected && licenseInfo.activated)) && (!cat.adminOnly || isAdmin)).map((cat, idx) => (
-                                <motion.div
-                                    key={cat.id}
-                                    initial={{ opacity: 0, y: 20 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    transition={{ delay: idx * 0.05 }}
-                                    onClick={() => setActiveTab(cat.id)}
-                                    className="group bg-white dark:bg-slate-900 rounded-[2.5rem] p-8 shadow-sm hover:shadow-2xl hover:shadow-blue-500/10 border border-slate-100 dark:border-slate-800 cursor-pointer transition-all duration-300 relative overflow-hidden"
-                                >
-                                    <div className={`absolute top-0 right-0 w-24 h-24 bg-${cat.color}-500/5 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-500`} />
-                                    <div className="relative z-10">
-                                        <div className={`w-16 h-16 rounded-2xl bg-${cat.color}-100 dark:bg-${cat.color}-900/30 text-${cat.color}-600 flex items-center justify-center mb-6 shadow-sm group-hover:scale-110 transition-transform`}>
-                                            {React.cloneElement(cat.icon, { size: 32 })}
-                                        </div>
-                                        <h3 className="text-xl font-black text-slate-800 dark:text-white mb-2 tracking-tight">{cat.title}</h3>
-                                        <p className="text-sm text-slate-500 leading-relaxed font-medium">{cat.desc}</p>
-                                        <div className="mt-6 flex items-center gap-2 text-xs font-bold text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity">
-                                            BUKA PENGATURAN <FiChevronRight />
-                                        </div>
-                                    </div>
-                                </motion.div>
-                            ))}
-                        </div>
+                {activeTab !== 'hub' && (
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => setActiveTab('hub')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+                        >
+                            <FiChevronDown className="rotate-90" size={14} /> Semua Modul
+                        </button>
+                        <button
+                            onClick={saveSettings}
+                            className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3.5 py-1.5 rounded-lg text-xs shadow-sm transition-colors cursor-pointer"
+                        >
+                            <FiSave size={14} /> Simpan
+                        </button>
                     </div>
-                ) : (
-                    <div className="space-y-8">
-                        {/* Toolbar Sub-Page */}
-                        <div className="bg-white/80 backdrop-blur-xl dark:bg-slate-900/80 sticky top-24 z-30 border border-slate-200 dark:border-slate-800 px-6 py-4 rounded-3xl flex items-center justify-between shadow-sm">
-                            <div className="flex items-center gap-4">
-                                <button
-                                    onClick={() => setActiveTab('hub')}
-                                    className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 flex items-center justify-center hover:bg-blue-600 hover:text-white transition-all shadow-sm"
-                                >
-                                    <FiChevronDown className="rotate-90" size={20} />
-                                </button>
-                                <div>
-                                    <h2 className="text-lg font-black text-slate-800 dark:text-white uppercase tracking-tight">
-                                        {activeTab.replace('-', ' ')}
-                                    </h2>
-                                    <p className="text-[10px] font-bold text-blue-600 uppercase tracking-widest">Modul Konfigurasi</p>
+                )}
+            </div>
+
+            {activeTab === 'hub' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                    {[
+                        { id: 'general', title: 'Pengaturan Umum', desc: 'Identitas toko, alamat, pajak, dan tarif desain.', icon: <FiHome size={18} />, color: 'blue', adminOnly: true },
+                        { id: 'printer', title: 'Printer & Nota', desc: 'Ukuran struk, logo nota, dan auto print.', icon: <FiPrinter size={18} />, color: 'emerald', adminOnly: true },
+                        { id: 'users', title: isAdmin ? 'Manajemen Pengguna' : 'Profil Saya', desc: isAdmin ? 'Kelola akun staf, kasir, dan admin.' : 'Lihat dan ubah informasi akun Anda.', icon: <FiUsers size={18} />, color: 'orange' },
+                        { id: 'landing', title: 'Tampilan & Landing', desc: 'Logo website, favicon, dan galeri depan.', icon: <FiImage size={18} />, color: 'rose', adminOnly: true },
+                        { id: 'payment', title: 'Pembayaran & QRIS', desc: 'Midtrans, Bank Transfer, dan E-Wallet.', icon: <FiZap size={18} />, color: 'sky', adminOnly: true },
+                        { id: 'log', title: 'Audit Log Sistem', desc: 'Riwayat aktivitas staf dan sistem.', icon: <FiActivity size={18} />, color: 'slate', adminOnly: true },
+                        { id: 'hardware', title: 'Perangkat Keras', desc: 'Setting IP Fingerprint dan perangkat.', icon: <FiCpu size={18} />, color: 'blue', adminOnly: true },
+                        { id: 'whatsapp', title: 'WhatsApp Gateway', desc: 'Konfigurasi API WA & template pesan.', icon: <FiMessageCircle size={18} />, color: 'emerald', adminOnly: true },
+                        { id: 'telegram', title: 'Telegram Integration', desc: 'Bot notifikasi & monitoring stok.', icon: <FiSend size={18} />, color: 'sky', adminOnly: true },
+                        { id: 'cdn', title: 'CDN & Cloud Storage', desc: 'Cloudflare R2 dan custom domain CDN.', icon: <FiDatabase size={18} />, color: 'blue', adminOnly: true },
+                        { id: 'backup', title: 'Backup & Restore', desc: 'Cadangkan dan pulihkan database sistem.', icon: <FiSave size={18} />, color: 'teal', adminOnly: true },
+                        { id: 'license', title: 'Lisensi & Keamanan', desc: 'Status aktivasi dan lisensi aplikasi.', icon: <FiShield size={18} />, color: 'amber', adminOnly: true },
+                        { id: 'member-card', title: 'Kartu Member', desc: 'Cetak kartu member pelanggan (86×54mm).', icon: <FiCreditCard size={18} />, color: 'sky', adminOnly: true },
+                        { id: 'system', title: 'System Update', desc: 'Cek pembaruan sistem dan versi aplikasi.', icon: <FiRefreshCw size={18} />, color: 'blue', protected: true, adminOnly: true },
+                    ].filter(cat => (!cat.protected || (cat.protected && licenseInfo.activated)) && (!cat.adminOnly || isAdmin)).map((cat) => (
+                        <div
+                            key={cat.id}
+                            onClick={() => setActiveTab(cat.id)}
+                            className="group bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 hover:border-blue-500 cursor-pointer transition-colors flex flex-col justify-between gap-3"
+                        >
+                            <div className="flex items-start gap-3">
+                                <div className={`size-9 rounded-lg flex items-center justify-center shrink-0 ${HUB_COLOR_MAP[cat.color] || HUB_COLOR_MAP.blue}`}>
+                                    {cat.icon}
+                                </div>
+                                <div className="min-w-0">
+                                    <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">{cat.title}</h3>
+                                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">{cat.desc}</p>
                                 </div>
                             </div>
-                            <div className="flex items-center gap-3">
-                                <button onClick={saveSettings} className="bg-blue-600 hover:bg-blue-700 text-white font-black px-6 py-3 rounded-xl flex items-center gap-2 shadow-xl shadow-blue-500/20 transition-all text-xs uppercase tracking-widest">
-                                    <FiSave size={18} /> Simpan
-                                </button>
+                            <div className="flex items-center justify-end text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                                <span>Buka Modul</span> <FiChevronRight size={13} className="ml-0.5" />
                             </div>
                         </div>
-
-                        <AnimatePresence mode="wait">
-                            <motion.div
-                                key={activeTab}
-                                initial={{ opacity: 0, y: 10 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -10 }}
-                                transition={{ duration: 0.2 }}
-                            >
+                    ))}
+                </div>
+            ) : (
+                <div className="space-y-4">
                                 {activeTab === 'general' && (
                                     <GeneralSettings
                                         storeName={storeName} setStoreName={setStoreName}
@@ -632,6 +570,8 @@ export default function SettingsPage({ onNavigate, pageState }) {
                                         setTaxEnabled={setTaxEnabled}
                                         taxPercentage={taxPercentage}
                                         setTaxPercentage={setTaxPercentage}
+                                        tarifDesainPerJam={tarifDesainPerJam}
+                                        setTarifDesainPerJam={setTarifDesainPerJam}
                                         saveSettings={saveSettings}
                                     />
                                 )}
@@ -648,23 +588,6 @@ export default function SettingsPage({ onNavigate, pageState }) {
                                         removeGalleryImage={removeGalleryImage}
                                         saveSettings={saveSettings}
                                         showToast={showToast}
-                                    />
-                                )}
-
-                                {/* Pricing Settings */}
-                                {activeTab === 'fotocopy' && (
-                                    <PricingSettings
-                                        tarifDesainPerJam={tarifDesainPerJam} setTarifDesainPerJam={setTarifDesainPerJam}
-                                        fotocopyPrices={fotocopyPrices} setFotocopyPrices={setFotocopyPrices}
-                                        fcPage={fcPage} setFcPage={setFcPage}
-                                        printPrices={printPrices} setPrintPrices={setPrintPrices}
-                                        printPage={printPage} setPrintPage={setPrintPage}
-                                        bindPrices={bindPrices} setBindPrices={setBindPrices}
-                                        bindPage={bindPage} setBindPage={setBindPage}
-                                        fcDiscounts={fcDiscounts} setFcDiscounts={setFcDiscounts}
-                                        saveSettings={saveSettings}
-                                        saveAllFotocopyPrices={saveAllFotocopyPrices}
-                                        pageSize={pageSize}
                                     />
                                 )}
 
@@ -712,136 +635,116 @@ export default function SettingsPage({ onNavigate, pageState }) {
 
                                 {/* Payment & QRIS */}
                                 {activeTab === 'payment' && (
-                                    <div className="space-y-6 pb-12">
-                                        {/* Midtrans Server */}
-                                        <div className="bg-white/80 backdrop-blur-xl dark:bg-slate-900/80 rounded-[2rem] shadow-sm border border-slate-200 dark:border-slate-800 p-8 relative overflow-hidden">
-                                            <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 rounded-full blur-[40px] pointer-events-none" />
-                                            <div className="flex items-center gap-4 mb-6 relative z-10">
-                                                <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/30 text-blue-600 flex items-center justify-center shadow-sm">
-                                                    <FiCpu size={24} />
-                                                </div>
+                                    <div className="space-y-4 pb-6">
+                                        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                                            <div className="flex items-center gap-2.5">
+                                                <div className="size-8 rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-600 flex items-center justify-center"><FiCpu size={16} /></div>
                                                 <div>
-                                                    <h3 className="text-xl font-bold text-slate-800 dark:text-white">Midtrans Payment Gateway</h3>
-                                                    <p className="text-sm text-slate-500">Konfigurasi API Key untuk QRIS Dinamis & Virtual Account</p>
+                                                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Midtrans Payment Gateway</h3>
+                                                    <p className="text-xs text-slate-500">Konfigurasi API Key untuk QRIS Dinamis & Virtual Account</p>
                                                 </div>
                                             </div>
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10">
-                                                <div className="space-y-2 col-span-1 md:col-span-2">
-                                                    <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Server Key / API Key</label>
-                                                    <div className="relative">
-                                                        <input
-                                                            type={showMidtransKey ? "text" : "password"}
-                                                            className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-blue-500 transition-all font-mono pr-12"
-                                                            placeholder="SB-Mid-server-..."
-                                                            value={midtransKey}
-                                                            onChange={e => setMidtransKey(e.target.value)}
-                                                        />
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setShowMidtransKey(!showMidtransKey)}
-                                                            className="absolute right-4 top-1/2 -translate-y-1/2 p-2 text-slate-400 hover:text-blue-500 transition-colors"
-                                                        >
-                                                            {showMidtransKey ? <FiEyeOff size={18} /> : <FiEye size={18} />}
-                                                        </button>
-                                                    </div>
-                                                    <p className="text-xs text-slate-400">Pastikan API Key sudah sesuai dengan akses environment Anda.</p>
+                                            <div>
+                                                <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Server Key / API Key</label>
+                                                <div className="relative">
+                                                    <input
+                                                        type={showMidtransKey ? 'text' : 'password'}
+                                                        className="w-full h-9 px-3 pr-10 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-blue-500"
+                                                        placeholder="SB-Mid-server-..."
+                                                        value={midtransKey}
+                                                        onChange={e => setMidtransKey(e.target.value)}
+                                                    />
+                                                    <button type="button" onClick={() => setShowMidtransKey(!showMidtransKey)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-blue-600">
+                                                        {showMidtransKey ? <FiEyeOff size={15} /> : <FiEye size={15} />}
+                                                    </button>
                                                 </div>
-                                                <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 col-span-1 md:col-span-2">
-                                                    <div className={`w-12 h-6 flex items-center bg-slate-200 dark:bg-slate-700 rounded-full p-1 cursor-pointer transition-colors ${midtransIsProduction ? 'bg-blue-500' : ''}`} onClick={() => setMidtransIsProduction(!midtransIsProduction)}>
-                                                        <div className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform ${midtransIsProduction ? 'translate-x-6' : ''}`} />
-                                                    </div>
-                                                    <div>
-                                                        <h4 className="font-bold text-sm text-slate-800 dark:text-white">Production Mode</h4>
-                                                        <p className="text-xs text-slate-500">Aktifkan hanya jika Anda sudah Go-Live (bukan Sandbox).</p>
-                                                    </div>
+                                            </div>
+                                            <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-800/50 p-3 rounded-lg border border-slate-200/70 dark:border-slate-700">
+                                                <div className={`w-10 h-5 flex items-center rounded-full p-0.5 cursor-pointer transition-colors ${midtransIsProduction ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'}`} onClick={() => setMidtransIsProduction(!midtransIsProduction)}>
+                                                    <div className={`bg-white w-4 h-4 rounded-full shadow transform transition-transform ${midtransIsProduction ? 'translate-x-5' : ''}`} />
+                                                </div>
+                                                <div>
+                                                    <h4 className="font-bold text-xs text-slate-900 dark:text-white">Production Mode</h4>
+                                                    <p className="text-[11px] text-slate-500">Aktifkan hanya jika akun Midtrans sudah Go-Live.</p>
                                                 </div>
                                             </div>
                                         </div>
 
-                                        {/* Manual E-Wallet */}
-                                        <div className="bg-white/80 backdrop-blur-xl dark:bg-slate-900/80 rounded-[2rem] shadow-sm border border-slate-200 dark:border-slate-800 p-8 relative overflow-hidden">
-                                            <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-full blur-[40px] pointer-events-none" />
-                                            <div className="flex items-center gap-4 mb-6 relative z-10">
-                                                <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-900/30 text-amber-600 flex items-center justify-center shadow-sm">
-                                                    <FiDollarSign size={24} />
-                                                </div>
+                                        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                                            <div className="flex items-center gap-2.5">
+                                                <div className="size-8 rounded-lg bg-amber-50 dark:bg-amber-900/30 text-amber-600 flex items-center justify-center"><FiDollarSign size={16} /></div>
                                                 <div>
-                                                    <h3 className="text-xl font-bold text-slate-800 dark:text-white">DANA / E-Wallet Manual</h3>
-                                                    <p className="text-sm text-slate-500">Informasi pembayaran manual melalui DANA</p>
+                                                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">DANA / E-Wallet Manual</h3>
+                                                    <p className="text-xs text-slate-500">Informasi pembayaran manual melalui DANA</p>
                                                 </div>
                                             </div>
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10">
-                                                <div className="space-y-2">
-                                                    <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Nomor DANA</label>
-                                                    <input className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-blue-500 transition-all font-mono" placeholder="081234..." value={danaNumber} onChange={e => setDanaNumber(e.target.value)} />
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                <div>
+                                                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Nomor DANA</label>
+                                                    <input className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-blue-500 tabular-nums" placeholder="081234..." value={danaNumber} onChange={e => setDanaNumber(e.target.value)} />
                                                 </div>
-                                                <div className="space-y-2">
-                                                    <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Atas Nama</label>
-                                                    <input className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-blue-500 transition-all uppercase" placeholder="JOHN DOE" value={danaName} onChange={e => setDanaName(e.target.value)} />
+                                                <div>
+                                                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Atas Nama</label>
+                                                    <input className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-blue-500 uppercase" placeholder="JOHN DOE" value={danaName} onChange={e => setDanaName(e.target.value)} />
                                                 </div>
                                             </div>
                                         </div>
 
-                                        {/* Manual Bank Transfer */}
-                                        <div className="bg-white/80 backdrop-blur-xl dark:bg-slate-900/80 rounded-[2rem] shadow-sm border border-slate-200 dark:border-slate-800 p-8 relative overflow-hidden">
-                                            <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 rounded-full blur-[40px] pointer-events-none" />
-                                            <div className="flex items-center gap-4 mb-6 relative z-10">
-                                                <div className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 flex items-center justify-center shadow-sm">
-                                                    <FiBriefcase size={24} />
+                                        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                                            <div className="flex items-center gap-2.5">
+                                                <div className="size-8 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 flex items-center justify-center"><FiBriefcase size={16} /></div>
+                                                <div>
+                                                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Transfer Bank Manual</h3>
+                                                    <p className="text-xs text-slate-500">Informasi rekening bank operasional</p>
+                                                </div>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                                <div>
+                                                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Nama Bank</label>
+                                                    <input className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-blue-500 uppercase" placeholder="BCA / MANDIRI" value={bankName} onChange={e => setBankName(e.target.value)} />
                                                 </div>
                                                 <div>
-                                                    <h3 className="text-xl font-bold text-slate-800 dark:text-white">Transfer Bank Manual</h3>
-                                                    <p className="text-sm text-slate-500">Informasi rekening bank operasional</p>
+                                                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Nomor Rekening</label>
+                                                    <input className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-blue-500 tabular-nums" placeholder="12345678" value={bankAccount} onChange={e => setBankAccount(e.target.value)} />
                                                 </div>
-                                            </div>
-                                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative z-10">
-                                                <div className="space-y-2">
-                                                    <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Nama Bank</label>
-                                                    <input className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-blue-500 transition-all uppercase" placeholder="BCA / MANDIRI" value={bankName} onChange={e => setBankName(e.target.value)} />
-                                                </div>
-                                                <div className="space-y-2">
-                                                    <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Nomor Rekening</label>
-                                                    <input className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-blue-500 transition-all font-mono" placeholder="12345678" value={bankAccount} onChange={e => setBankAccount(e.target.value)} />
-                                                </div>
-                                                <div className="space-y-2">
-                                                    <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Atas Nama</label>
-                                                    <input className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-blue-500 transition-all uppercase" placeholder="JOHN DOE" value={bankAccountName} onChange={e => setBankAccountName(e.target.value)} />
+                                                <div>
+                                                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Atas Nama</label>
+                                                    <input className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-blue-500 uppercase" placeholder="JOHN DOE" value={bankAccountName} onChange={e => setBankAccountName(e.target.value)} />
                                                 </div>
                                             </div>
                                         </div>
-                                        <div className="pb-8">
-                                            <button
-                                                className="flex items-center justify-center w-full gap-2 px-8 py-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl transition-all shadow-lg shadow-blue-200 dark:shadow-none"
-                                                onClick={saveSettings}
-                                            >
-                                                <FiSave /> Simpan Pengaturan Pembayaran
-                                            </button>
-                                        </div>
+
+                                        <button
+                                            className="w-full h-10 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg flex items-center justify-center gap-2 transition-colors"
+                                            onClick={saveSettings}
+                                        >
+                                            <FiSave size={14} /> Simpan Pengaturan Pembayaran
+                                        </button>
                                     </div>
                                 )}
 
                                 {/* Backup & Restore */}
                                 {activeTab === 'backup' && (
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pb-12">
-                                        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-8 text-center md:text-left">
-                                            <div className="w-14 h-14 rounded-2xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 mb-6 shadow-sm border border-blue-50 dark:border-blue-800/50 mx-auto md:mx-0">
-                                                <FiSave size={28} />
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pb-6">
+                                        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col justify-between gap-3">
+                                            <div>
+                                                <div className="size-9 rounded-lg bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 mb-3"><FiSave size={18} /></div>
+                                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pencadangan Data</h3>
+                                                <p className="text-xs text-slate-500 mt-1">Ekspor seluruh data POS (Harga, Log, Member, Transaksi) ke file backup.</p>
                                             </div>
-                                            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-2">Pencadangan Data</h3>
-                                            <p className="text-slate-500 text-sm mb-8 leading-relaxed">Ekspor seluruh data POS (Harga, Log, Member, Transaksi) ke file SQL yang aman.</p>
-                                            <button className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl transition-all shadow-lg shadow-blue-200 dark:shadow-none group" onClick={handleBackup}>
-                                                <FiDownload className="group-hover:-translate-y-1 transition-transform" /> Mulai Backup Sekarang
+                                            <button className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs flex items-center justify-center gap-1.5" onClick={handleBackup}>
+                                                <FiDownload size={14} /> Mulai Backup Sekarang
                                             </button>
                                         </div>
 
                                         {user?.username === 'admin' && (
-                                            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-8 text-center md:text-left">
-                                                <div className="w-14 h-14 rounded-2xl bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center text-purple-600 mb-6 shadow-sm border border-purple-50 dark:border-purple-800/50 mx-auto md:mx-0">
-                                                    <FiZap size={28} />
+                                            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col justify-between gap-3">
+                                                <div>
+                                                    <div className="size-9 rounded-lg bg-teal-50 dark:bg-teal-900/30 flex items-center justify-center text-teal-600 mb-3"><FiZap size={18} /></div>
+                                                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Developer Sync</h3>
+                                                    <p className="text-xs text-slate-500 mt-1">Ekspor database ke proyek server untuk sinkronisasi.</p>
                                                 </div>
-                                                <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-2">Developer Sync</h3>
-                                                <p className="text-slate-500 text-sm mb-8 leading-relaxed">Fitur khusus SUPRIYANTO untuk update data.</p>
-                                                <button className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-2xl transition-all shadow-lg shadow-purple-200 dark:shadow-none group" onClick={async () => {
+                                                <button className="w-full py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg text-xs flex items-center justify-center gap-1.5" onClick={async () => {
                                                     const { value: password } = await Swal.fire({
                                                         title: 'Konfirmasi Developer',
                                                         input: 'password',
@@ -852,156 +755,101 @@ export default function SettingsPage({ onNavigate, pageState }) {
                                                         color: 'var(--text-primary)'
                                                     });
                                                     if (!password) return;
-
                                                     try {
                                                         showToast('Sedang mengekspor data...', 'info');
                                                         const res = await api.post('/settings/export-project', { password });
                                                         showToast(res.data.message, 'success');
                                                     } catch (e) {
-                                                        const msg = e.response?.data?.message || 'Gagal ekspor database';
-                                                        showToast(msg, 'error');
+                                                        showToast(e.response?.data?.message || 'Gagal ekspor database', 'error');
                                                     }
                                                 }}>
-                                                    <FiSave className="group-hover:scale-110 transition-transform" /> Ekspor ke server
+                                                    <FiSave size={14} /> Ekspor ke Server
                                                 </button>
                                             </div>
                                         )}
 
-                                        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-8 text-center md:text-left">
-                                            <div className="w-14 h-14 rounded-2xl bg-orange-100 dark:bg-orange-900/30 flex items-center justify-center text-orange-600 mb-6 shadow-sm border border-orange-50 dark:border-orange-800/50 mx-auto md:mx-0">
-                                                <FiUpload size={28} />
+                                        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col justify-between gap-3">
+                                            <div>
+                                                <div className="size-9 rounded-lg bg-amber-50 dark:bg-amber-900/30 flex items-center justify-center text-amber-600 mb-3"><FiUpload size={18} /></div>
+                                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pemulihan Data</h3>
+                                                <p className="text-xs text-slate-500 mt-1">Impor data dari file backup sebelumnya. Data saat ini akan ditimpa.</p>
                                             </div>
-                                            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-2">Pemulihan Data</h3>
-                                            <p className="text-slate-500 text-sm mb-8 leading-relaxed">Impor data dari file backup SQL sebelumnya. <span className="font-bold text-orange-600">Peringatan:</span> Data saat ini akan ditimpa!</p>
-                                            <label className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-2xl cursor-pointer transition-all border border-slate-200 dark:border-slate-700">
-                                                <FiFolder /> Pilih File Backup
+                                            <label className="w-full py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold rounded-lg text-xs cursor-pointer flex items-center justify-center gap-1.5 border border-slate-200 dark:border-slate-700">
+                                                <FiFolder size={14} /> Pilih File Backup
                                                 <input type="file" accept=".sql,.json,.backup" onChange={handleRestore} className="hidden" />
                                             </label>
                                         </div>
 
-                                        <div className="md:col-span-2 bg-red-50 dark:bg-red-900/10 rounded-4xl border border-red-100 dark:border-red-900/30 p-8">
-                                            <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-                                                <div className="flex items-center gap-4 text-center md:text-left">
-                                                    <div className="w-12 h-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center text-red-600 shrink-0 mx-auto md:mx-0">
-                                                        <FiAlertCircle size={24} />
-                                                    </div>
-                                                    <div>
-                                                        <h4 className="font-bold text-red-800 dark:text-red-400">Reset Data Pabrik</h4>
-                                                        <p className="text-sm text-red-700/70 dark:text-red-400/70">Hapus semua data transaksi dan pengaturan kembali ke awal.</p>
-                                                    </div>
+                                        <div className="md:col-span-3 bg-rose-50 dark:bg-rose-900/15 rounded-xl border border-rose-200/70 dark:border-rose-900/30 p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+                                            <div className="flex items-center gap-3">
+                                                <div className="size-9 rounded-lg bg-rose-100 dark:bg-rose-900/30 flex items-center justify-center text-rose-600 shrink-0"><FiAlertCircle size={18} /></div>
+                                                <div>
+                                                    <h4 className="font-bold text-xs text-rose-800 dark:text-rose-400">Reset Data Pabrik</h4>
+                                                    <p className="text-xs text-rose-700/80 dark:text-rose-400/80">Hapus semua data transaksi dan pengaturan kembali ke awal.</p>
                                                 </div>
-                                                <button className="w-full md:w-auto px-8 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-red-200 dark:shadow-none" onClick={resetData}>
-                                                    <FiTrash2 className="inline mr-2" /> Reset Sekarang
-                                                </button>
                                             </div>
+                                            <button className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-lg text-xs shrink-0" onClick={resetData}>
+                                                <FiTrash2 className="inline mr-1" /> Reset Sekarang
+                                            </button>
                                         </div>
                                     </div>
                                 )}
 
                                 {/* License Settings */}
                                 {activeTab === 'license' && (
-                                    <div className="max-w-4xl mx-auto space-y-6 pb-12">
-                                        <div className="bg-white/80 backdrop-blur-xl dark:bg-slate-900/80 rounded-[2.5rem] shadow-xl border border-slate-200 dark:border-slate-800 overflow-hidden relative">
-                                            <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-500" />
-
-                                            <div className="p-10 flex flex-col md:flex-row items-center gap-10">
-                                                <div className={`w-32 h-32 rounded-[2rem] flex items-center justify-center shrink-0 shadow-2xl ${licenseInfo.activated ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 shadow-emerald-500/20' : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-600 shadow-slate-500/10'}`}>
-                                                    {licenseInfo.activated ? <FiCheckCircle size={64} /> : <FiShield size={64} />}
+                                    <div className="max-w-3xl mx-auto space-y-4 pb-6">
+                                        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden relative">
+                                            <div className="h-1 w-full bg-gradient-to-r from-blue-600 to-emerald-500" />
+                                            <div className="p-5 flex flex-col sm:flex-row items-center gap-5">
+                                                <div className={`size-16 rounded-xl flex items-center justify-center shrink-0 ${licenseInfo.activated ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
+                                                    {licenseInfo.activated ? <FiCheckCircle size={32} /> : <FiShield size={32} />}
                                                 </div>
-
-                                                <div className="flex-1 text-center md:text-left">
-                                                    <div className="flex flex-col md:flex-row md:items-center gap-3 mb-4">
-                                                        <h3 className="text-3xl font-black text-slate-800 dark:text-white leading-tight">Status Lisensi</h3>
-                                                        {licenseInfo.activated ? (
-                                                            <span className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-400 text-sm font-bold rounded-full w-fit mx-auto md:mx-0">
-                                                                <FiCheck size={16} /> AKTIF
-                                                            </span>
-                                                        ) : (
-                                                            <span className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-sm font-bold rounded-full w-fit mx-auto md:mx-0 font-mono">
-                                                                BELUM AKTIVASI
-                                                            </span>
-                                                        )}
+                                                <div className="flex-1 text-center sm:text-left space-y-2">
+                                                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                                                        <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">Status Lisensi</h3>
+                                                        <span className={`px-2.5 py-0.5 text-[11px] font-bold rounded-full ${licenseInfo.activated ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400' : 'bg-slate-100 text-slate-500'}`}>
+                                                            {licenseInfo.activated ? 'AKTIF' : 'BELUM AKTIVASI'}
+                                                        </span>
                                                     </div>
-
-                                                    <div className="bg-slate-50 dark:bg-slate-800/50 px-4 py-2 rounded-xl mb-4 text-xs font-mono text-slate-400 flex items-center gap-2 w-fit mx-auto md:mx-0 border border-slate-100 dark:border-slate-700">
+                                                    <p className="text-xs text-slate-500 bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 tabular-nums">
                                                         <FiShield size={12} /> HWID: {licenseInfo.hardwareId || 'Mencari...'}
-                                                    </div>
-
+                                                    </p>
                                                     {licenseInfo.activated ? (
-                                                        <div className="space-y-4">
-                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                                                <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700">
-                                                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Dilisensikan Kepada</p>
-                                                                    <p className="text-lg font-bold text-slate-700 dark:text-slate-200">{licenseInfo.clientName}</p>
-                                                                </div>
-                                                                <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700">
-                                                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Masa Berlaku Hingga</p>
-                                                                    <p className="text-lg font-bold text-slate-700 dark:text-slate-200">
-                                                                        {licenseInfo.expiryDate
-                                                                            ? new Date(licenseInfo.expiryDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
-                                                                            : (licenseInfo.activated ? 'Selamanya / Berlangganan' : 'N/A')
-                                                                        }
-                                                                    </p>
-                                                                </div>
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                                                            <div className="bg-slate-50 dark:bg-slate-800/40 p-3 rounded-lg border border-slate-200/70 dark:border-slate-700">
+                                                                <p className="text-[10px] font-bold text-slate-400 uppercase">Dilisensikan Kepada</p>
+                                                                <p className="text-sm font-bold text-slate-800 dark:text-white mt-0.5">{licenseInfo.clientName}</p>
                                                             </div>
-                                                            <div className="flex flex-wrap gap-4 items-center">
-                                                                <p className="text-sm text-slate-500 dark:text-slate-400 flex items-center gap-2">
-                                                                    <FiInfo className="text-indigo-500" />
-                                                                    {licenseInfo.isSaaS
-                                                                        ? 'Aplikasi dikelola di Cloud. Langganan aktif.'
-                                                                        : 'Terima kasih telah menggunakan software orisinil.'}
+                                                            <div className="bg-slate-50 dark:bg-slate-800/40 p-3 rounded-lg border border-slate-200/70 dark:border-slate-700">
+                                                                <p className="text-[10px] font-bold text-slate-400 uppercase">Masa Berlaku</p>
+                                                                <p className="text-sm font-bold text-slate-800 dark:text-white mt-0.5">
+                                                                    {licenseInfo.expiryDate ? new Date(licenseInfo.expiryDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Selamanya / Berlangganan'}
                                                                 </p>
-                                                                {!licenseInfo.isSaaS && (
-                                                                    <button
-                                                                        onClick={handleResetLicense}
-                                                                        className="text-xs font-bold text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 underline underline-offset-4 transition-colors"
-                                                                    >
-                                                                        Reset Lisensi (Ganti PC)
-                                                                    </button>
-                                                                )}
                                                             </div>
                                                         </div>
                                                     ) : (
-                                                        <div className="space-y-6">
-                                                            <p className="text-slate-500 dark:text-slate-400 leading-relaxed max-w-lg mx-auto md:mx-0">
-                                                                Aplikasi Anda saat ini berjalan dalam mode terbatas. Aktivasi diperlukan untuk memastikan dukungan penuh dan pembaruan sistem di masa mendatang.
-                                                            </p>
-                                                            <button
-                                                                onClick={() => setIsActivationModalOpen(true)}
-                                                                className="px-10 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-lg rounded-2xl transition-all shadow-xl shadow-blue-500/25 active:scale-95 flex items-center justify-center gap-3 group mx-auto md:mx-0"
-                                                            >
-                                                                <FiKey className="group-hover:rotate-12 transition-transform" />
-                                                                Aktivasi Sekarang
+                                                        <div className="pt-2 space-y-2">
+                                                            <p className="text-xs text-slate-500">Aktivasi diperlukan untuk membuka pembaruan sistem penuh.</p>
+                                                            <button onClick={() => setIsActivationModalOpen(true)} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg inline-flex items-center gap-1.5">
+                                                                <FiKey size={13} /> Aktivasi Sekarang
                                                             </button>
                                                         </div>
                                                     )}
                                                 </div>
                                             </div>
-
                                             {licenseInfo.activated && (
-                                                <div className="px-10 py-6 bg-slate-50/50 dark:bg-slate-800/20 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4">
-                                                    <div className="flex items-center gap-2 text-xs text-slate-400">
-                                                        <FiShield size={14} className="text-emerald-500" />
-                                                        Data Lisensi terenkripsi secara aman di server lokal.
+                                                <div className="px-5 py-3 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                    <span className="text-slate-500 flex items-center gap-1.5"><FiInfo className="text-blue-600" /> {licenseInfo.isSaaS ? 'Aplikasi dikelola di Cloud.' : 'Software orisinil terverifikasi.'}</span>
+                                                    <div className="flex items-center gap-3">
+                                                        {!licenseInfo.isSaaS && (
+                                                            <button onClick={handleResetLicense} className="font-semibold text-rose-600 hover:underline">Reset Lisensi</button>
+                                                        )}
+                                                        <button onClick={() => setIsActivationModalOpen(true)} className="font-semibold text-blue-600 hover:underline flex items-center gap-1">
+                                                            <FiRefreshCw size={12} /> Perbarui Kode
+                                                        </button>
                                                     </div>
-                                                    <button
-                                                        onClick={() => setIsActivationModalOpen(true)}
-                                                        className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
-                                                    >
-                                                        <FiRefreshCw size={12} /> Perbarui Kode Lisensi
-                                                    </button>
                                                 </div>
                                             )}
-                                        </div>
-
-                                        <div className="p-8 bg-blue-50/30 dark:bg-blue-900/10 rounded-3xl border border-blue-100/50 dark:border-blue-900/20 flex items-start gap-4">
-                                            <FiAlertCircle className="text-blue-500 shrink-0 mt-1" size={20} />
-                                            <div>
-                                                <h4 className="text-sm font-bold text-blue-800 dark:text-blue-300 mb-1">Informasi Hak Cipta</h4>
-                                                <p className="text-xs text-blue-600/70 dark:text-blue-400/70 leading-relaxed">
-                                                    Lisensi ini hanya berlaku untuk 1 instance server. Memindahkan database ke server lain mungkin memerlukan kode aktivasi baru tergantung pada konfigurasi hardware ID. Hubungi dukungan jika Anda melakukan migrasi server.
-                                                </p>
-                                            </div>
                                         </div>
                                     </div>
                                 )}
@@ -1071,36 +919,24 @@ export default function SettingsPage({ onNavigate, pageState }) {
 
 
                                 {/* User Form Modal */}
-                                <Modal isOpen={userFormOpen} onClose={() => setUserFormOpen(false)} title={editUser ? <div className="flex items-center gap-2 text-slate-800 dark:text-white"><FiEdit className="text-blue-500" /> Edit Pengguna</div> : <div className="flex items-center gap-2 text-slate-800 dark:text-white"><FiPlus className="text-blue-500" /> Tambah User Baru</div>}>
-                                    <div className="space-y-5 py-2">
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider ml-1">Nama Lengkap</label>
-                                            <div className="relative">
-                                                <FiUsers className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                                                <input className="w-full pl-11 pr-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500 transition-all dark:text-white" placeholder="Masukkan nama lengkap" value={userForm.name} onChange={e => setUserForm(f => ({ ...f, name: e.target.value }))} />
-                                            </div>
+                                <Modal isOpen={userFormOpen} onClose={() => setUserFormOpen(false)} title={editUser ? 'Edit Pengguna' : 'Tambah User Baru'} icon={editUser ? <FiEdit className="text-blue-600" /> : <FiPlus className="text-blue-600" />}>
+                                    <div className="space-y-3">
+                                        <div>
+                                            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Nama Lengkap</label>
+                                            <input className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:border-blue-500 dark:text-white" placeholder="Masukkan nama lengkap" value={userForm.name} onChange={e => setUserForm(f => ({ ...f, name: e.target.value }))} />
                                         </div>
-
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider ml-1">Username</label>
-                                            <div className="relative">
-                                                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">@</span>
-                                                <input className="w-full pl-11 pr-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500 transition-all dark:text-white" placeholder="username" value={userForm.username} onChange={e => setUserForm(f => ({ ...f, username: e.target.value }))} />
-                                            </div>
+                                        <div>
+                                            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Username</label>
+                                            <input className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:border-blue-500 dark:text-white" placeholder="username" value={userForm.username} onChange={e => setUserForm(f => ({ ...f, username: e.target.value }))} />
                                         </div>
-
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider ml-1">Password {editUser && '(opsional)'}</label>
-                                            <div className="relative">
-                                                <FiPlus className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                                                <input className="w-full pl-11 pr-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500 transition-all dark:text-white" type="password" placeholder={editUser ? "Kosongkan jika tidak diubah" : "••••••••"} value={userForm.password} onChange={e => setUserForm(f => ({ ...f, password: e.target.value }))} />
-                                            </div>
+                                        <div>
+                                            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Password {editUser && '(opsional)'}</label>
+                                            <input className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:border-blue-500 dark:text-white" type="password" placeholder={editUser ? 'Kosongkan jika tidak diubah' : '••••••••'} value={userForm.password} onChange={e => setUserForm(f => ({ ...f, password: e.target.value }))} />
                                         </div>
-
-                                        <div className="grid grid-cols-2 gap-4">
-                                            <div className="space-y-2">
-                                                <label className="text-xs font-bold text-slate-400 uppercase tracking-wider ml-1">Role Akses</label>
-                                                <select className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500 transition-all dark:text-white" value={userForm.role} onChange={e => setUserForm(f => ({ ...f, role: e.target.value }))}>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Role Akses</label>
+                                                <select className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:border-blue-500 dark:text-white" value={userForm.role} onChange={e => setUserForm(f => ({ ...f, role: e.target.value }))}>
                                                     <option value="admin">Admin</option>
                                                     <option value="kasir">Kasir</option>
                                                     <option value="operator">Operator</option>
@@ -1108,20 +944,17 @@ export default function SettingsPage({ onNavigate, pageState }) {
                                                     <option value="desainer">Desain</option>
                                                 </select>
                                             </div>
-                                            <div className="space-y-2">
-                                                <label className="text-xs font-bold text-slate-400 uppercase tracking-wider ml-1">Status Akun</label>
-                                                <select className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500 transition-all dark:text-white" value={userForm.isActive} onChange={e => setUserForm(f => ({ ...f, isActive: e.target.value === 'true' }))}>
+                                            <div>
+                                                <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Status Akun</label>
+                                                <select className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none focus:border-blue-500 dark:text-white" value={userForm.isActive} onChange={e => setUserForm(f => ({ ...f, isActive: e.target.value === 'true' }))}>
                                                     <option value="true">Aktif</option>
                                                     <option value="false">Nonaktif</option>
                                                 </select>
                                             </div>
                                         </div>
-
-                                        <div className="pt-4">
-                                            <button className="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl transition-all shadow-lg shadow-blue-200 dark:shadow-none flex items-center justify-center gap-2 group" onClick={handleSaveUser}>
-                                                <FiSave className="group-hover:scale-110 transition-transform" /> Simpan Konfigurasi User
-                                            </button>
-                                        </div>
+                                        <button className="w-full h-9 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg flex items-center justify-center gap-1.5 mt-2" onClick={handleSaveUser}>
+                                            <FiSave size={14} /> Simpan Konfigurasi User
+                                        </button>
                                     </div>
                                 </Modal>
 
@@ -1131,11 +964,8 @@ export default function SettingsPage({ onNavigate, pageState }) {
                                     onActivated={(info) => setLicenseInfo({ activated: true, ...info })}
                                     hardwareId={licenseInfo.hardwareId}
                                 />
-                            </motion.div>
-                        </AnimatePresence>
-                    </div>
-                )}
-            </main>
-        </div >
+                            </div>
+                        )}
+        </div>
     );
 }

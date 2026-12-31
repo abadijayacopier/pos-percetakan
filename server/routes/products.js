@@ -1,12 +1,22 @@
 const express = require('express');
 const router = express.Router();
-const { masterPool } = require('../config/database');
-const { verifyToken, requireRole } = require('../middleware/auth');
+const crypto = require('crypto');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const { getConfigState, getActivePool, getTenantPool } = require('../config/database');
+const { verifyToken, requireRole } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+const {
+    categorySchema,
+    productSchema,
+    opnameSchema,
+    stockOpnameBodySchema,
+    reportDamagedSchema,
+    importProductsSchema
+} = require('../validations/productSchema');
 const TenantManager = require('../utils/tenantManager');
-const { getTenantPool } = require('../config/database');
+const { logActivity } = require('../utils/logger');
 
 const uploadDir = path.join(__dirname, '../public/uploads/products');
 if (!fs.existsSync(uploadDir)) {
@@ -20,20 +30,64 @@ const storage = multer.diskStorage({
         cb(null, 'product-' + uniqueSuffix + path.extname(file.originalname));
     }
 });
-const upload = multer({ storage: storage, limits: { fileSize: 5 * 1024 * 1024 } });
+const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
 
-// 1. GET Semua Produk (Authenticated)
+const handleSingleUpload = (fieldName) => (req, res, next) => {
+    upload.single(fieldName)(req, res, (err) => {
+        if (err) {
+            if (err instanceof multer.MulterError) {
+                if (err.code === 'LIMIT_FILE_SIZE') {
+                    return res.status(413).json({
+                        error: 'Ukuran file terlalu besar',
+                        message: 'Ukuran file melebihi batas maksimal 5MB'
+                    });
+                }
+                return res.status(400).json({ error: 'Upload file gagal', message: err.message });
+            }
+            return next(err);
+        }
+        return next();
+    });
+};
+
+const unlinkUploadedFile = (file) => {
+    if (file && file.path) {
+        try {
+            if (fs.existsSync(file.path)) {
+                fs.unlinkSync(file.path);
+            }
+        } catch (_) {
+            // Ignore cleanup failure
+        }
+    }
+};
+
+const cleanupUploadOnError = (req, res, next) => {
+    res.on('finish', () => {
+        if (res.statusCode >= 400 && req.file) {
+            unlinkUploadedFile(req.file);
+        }
+    });
+    next();
+};
+
+// 1. GET Semua Produk (Authenticated, exclude soft-deleted)
 router.get('/', verifyToken, async (req, res) => {
     try {
         const [rows] = await req.db.query(`
-      SELECT p.id, p.code, p.name, p.category_id as categoryId, 
-             p.buy_price as buyPrice, p.sell_price as sellPrice, 
-             p.stock, p.min_stock as minStock, p.unit, p.emoji, p.image,
-             c.name as category_name, c.emoji as category_emoji 
-      FROM products p 
-      LEFT JOIN categories c ON p.category_id = c.id
-      ORDER BY p.name ASC
-    `);
+            SELECT p.id, p.code, p.name, p.category_id as categoryId,
+                   p.buy_price as buyPrice, p.sell_price as sellPrice,
+                   p.stock, p.min_stock as minStock, p.unit, p.type, p.emoji, p.image,
+                   p.material_id as materialId, p.material_qty as materialQty,
+                   p.updated_at as updatedAt,
+                   m.nama_bahan as materialName, m.stok_saat_ini as materialStock, m.satuan as materialUnit,
+                   c.name as category_name, c.emoji as category_emoji
+            FROM products p
+            LEFT JOIN categories c ON p.category_id = c.id
+            LEFT JOIN materials m ON p.material_id = m.id
+            WHERE COALESCE(p.is_deleted, 0) = 0
+            ORDER BY p.name ASC
+        `);
         res.json(rows);
     } catch (error) {
         console.error(error);
@@ -41,34 +95,41 @@ router.get('/', verifyToken, async (req, res) => {
     }
 });
 
-// 1b. GET Produk (Publik untuk Landing Page - SaaS Aware)
+// 1b. GET Produk (Publik untuk Landing Page - Standalone & SaaS Aware)
 router.get('/public', async (req, res) => {
     try {
-        const shopId = req.query.shopId || req.header('X-Shop-Id') || 'default';
-        // Removed strict shopId check to allow default/standalone access
+        const { mode } = getConfigState();
+        let targetDb;
 
-        const dbName = await TenantManager.getShopDBName(shopId);
-        if (!dbName) return res.status(404).json({ message: 'Toko tidak ditemukan.' });
+        if (mode === 'standalone') {
+            targetDb = await getActivePool(req);
+        } else {
+            const shopId = req.query.shopId || req.header('X-Shop-Id') || 'default';
+            const shop = await TenantManager.getShopDBName(shopId);
+            if (!shop || !shop.dbName) {
+                return res.status(404).json({ message: 'Toko tidak ditemukan.' });
+            }
+            targetDb = getTenantPool(shop.dbName);
+        }
 
-        const tenantDb = getTenantPool(dbName);
-
-        const [rows] = await tenantDb.query(`
-      SELECT p.id, p.code, p.name, p.category_id as categoryId, 
-             p.sell_price as sellPrice, 
-             p.stock, p.unit, p.emoji,
-             c.name as category_name, c.emoji as category_emoji 
-      FROM products p 
-      LEFT JOIN categories c ON p.category_id = c.id
-      WHERE p.stock > 0
-      ORDER BY p.name ASC
-    `);
+        const [rows] = await targetDb.query(`
+            SELECT p.id, p.code, p.name, p.category_id as categoryId,
+                   p.sell_price as sellPrice,
+                   p.stock, p.unit, p.type, p.emoji, p.image,
+                   p.material_id as materialId, p.material_qty as materialQty,
+                   c.name as category_name, c.emoji as category_emoji
+            FROM products p
+            LEFT JOIN categories c ON p.category_id = c.id
+            WHERE COALESCE(p.is_deleted, 0) = 0
+              AND (p.stock > 0 OR p.type = 'jasa')
+            ORDER BY p.name ASC
+        `);
         res.json(rows);
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: 'Gagal memuat katalog produk' });
     }
 });
-
 
 // 2. GET Kategori Produk
 router.get('/categories', verifyToken, async (req, res) => {
@@ -82,271 +143,172 @@ router.get('/categories', verifyToken, async (req, res) => {
 });
 
 // 2b. POST Tambah Kategori Produk Baru
-router.post('/categories', verifyToken, requireRole(['kasir', 'admin']), async (req, res) => {
+router.post('/categories', verifyToken, requireRole(['kasir', 'admin']), validate(categorySchema), async (req, res) => {
     try {
-        const { name, emoji } = req.body;
-        if (!name) return res.status(400).json({ message: 'Nama kategori wajib diisi' });
-
-        const newId = name.toLowerCase().replace(/[^a-z0-9]/g, '-').substring(0, 20) + '-' + Date.now().toString().slice(-4);
+        const { name, type, emoji } = req.body;
+        const newId = 'cat-' + crypto.randomUUID();
 
         await req.db.query(
-            'INSERT INTO categories (id, name, emoji) VALUES (?, ?, ?)',
-            [newId, name, emoji || '📁']
+            'INSERT INTO categories (id, name, type, emoji) VALUES (?, ?, ?, ?)',
+            [newId, name, type || 'barang', emoji || '📁']
         );
-        res.status(201).json({ message: 'Kategori berhasil ditambahkan!', id: newId });
+        res.status(201).json({
+            message: 'Kategori berhasil ditambahkan!',
+            id: newId,
+            name,
+            type: type || 'barang',
+            emoji: emoji || '📁'
+        });
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: 'Gagal menambah kategori' });
     }
 });
 
-const { logActivity } = require('../utils/logger');
-
-// 3. POST Tambah Produk Baru
-router.post('/', verifyToken, requireRole(['kasir', 'admin']), upload.single('image'), async (req, res) => {
+// 2c. PUT Update Kategori Produk
+router.put('/categories/:id', verifyToken, requireRole(['kasir', 'admin']), validate(categorySchema), async (req, res) => {
     try {
-        const { code, name, categoryId, buyPrice, sellPrice, stock, minStock, unit, emoji } = req.body;
-        const imageUrl = req.file ? `/uploads/products/${req.file.filename}` : null;
-
-        const [existing] = await req.db.query('SELECT id FROM products WHERE code = ?', [code]);
-        if (existing.length > 0) {
-            return res.status(400).json({ message: 'Kode produk ini sudah dipakai!' });
-        }
-
-        const validCategoryId = (categoryId && categoryId !== 'null' && categoryId !== 'undefined' && String(categoryId).trim() !== '') ? categoryId : null;
-
-        const newId = 'p' + Date.now();
-        await req.db.query(`
-      INSERT INTO products 
-      (id, code, name, category_id, buy_price, sell_price, stock, min_stock, unit, emoji, image) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [newId, code, name, validCategoryId, buyPrice, sellPrice, stock, minStock, unit, emoji || '📦', imageUrl]);
-
-        // Log activity
-        await logActivity(req.user.id, 'CREATE_PRODUCT', name, `Tambah produk: ${name} (${code})`, req.ip, req.user.name);
-
-        res.status(201).json({ message: 'Produk berhasil ditambahkan!', id: newId, image: imageUrl });
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ message: 'Gagal menyimpan produk' });
-    }
-});
-
-// 4. PUT Update Produk
-router.put('/:id', verifyToken, requireRole(['kasir', 'admin']), upload.single('image'), async (req, res) => {
-    try {
-        const { id } = req.params;
-        const { code, name, categoryId, buyPrice, sellPrice, stock, minStock, unit, emoji } = req.body;
-        const imageUrl = req.file ? `/uploads/products/${req.file.filename}` : null;
-
-        const [existing] = await req.db.query('SELECT id FROM products WHERE code = ? AND id != ?', [code, id]);
-        if (existing.length > 0) {
-            return res.status(400).json({ message: 'Kode produk sudah dipakai oleh produk lain!' });
-        }
-
-        const validCategoryId = (categoryId && categoryId !== 'null' && categoryId !== 'undefined' && String(categoryId).trim() !== '') ? categoryId : null;
-
-        let query = `
-      UPDATE products 
-      SET code = ?, name = ?, category_id = ?, buy_price = ?, sell_price = ?, 
-          stock = ?, min_stock = ?, unit = ?, emoji = ?
-    `;
-        let params = [code, name, validCategoryId, buyPrice, sellPrice, stock, minStock, unit, emoji];
-
-        if (imageUrl) {
-            query += `, image = ?`;
-            params.push(imageUrl);
-        }
-
-        query += ` WHERE id = ?`;
-        params.push(id);
-
-        const [result] = await req.db.query(query, params);
+        const { name, type, emoji } = req.body;
+        const [result] = await req.db.query(
+            'UPDATE categories SET name = ?, type = ?, emoji = ? WHERE id = ?',
+            [name, type || 'barang', emoji || '📁', req.params.id]
+        );
 
         if (result.affectedRows === 0) {
-            return res.status(404).json({ message: 'Produk tidak ditemukan' });
+            return res.status(404).json({ message: 'Kategori tidak ditemukan' });
         }
 
-        // Log activity
-        await logActivity(req.user.id, 'UPDATE_PRODUCT', name, `Update produk: ${name}`, req.ip, req.user.name);
-
-        res.json({ message: 'Produk berhasil diperbarui!', image: imageUrl });
+        res.json({
+            message: 'Kategori berhasil diperbarui!',
+            id: req.params.id,
+            name,
+            type: type || 'barang',
+            emoji: emoji || '📁'
+        });
     } catch (error) {
         console.error(error);
-        res.status(500).json({ message: 'Gagal update produk' });
+        res.status(500).json({ message: 'Gagal memperbarui kategori' });
     }
 });
 
-// 5. DELETE Hapus Produk
-router.delete('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
+// 2d. DELETE Kategori Produk
+router.delete('/categories/:id', verifyToken, requireRole(['admin']), async (req, res) => {
     try {
         const { id } = req.params;
-        const [prodArr] = await req.db.query('SELECT name FROM products WHERE id = ?', [id]);
-        const productName = prodArr.length > 0 ? prodArr[0].name : 'Unknown';
+        const [existing] = await req.db.query('SELECT id FROM categories WHERE id = ?', [id]);
+        if (existing.length === 0) {
+            return res.status(404).json({ message: 'Kategori tidak ditemukan' });
+        }
 
-        const [result] = await req.db.query('DELETE FROM products WHERE id = ?', [id]);
+        const [refs] = await req.db.query(
+            'SELECT COUNT(*) AS cnt FROM products WHERE category_id = ? AND COALESCE(is_deleted, 0) = 0',
+            [id]
+        );
+        if (Number(refs[0]?.cnt || 0) > 0) {
+            return res.status(409).json({
+                message: 'Kategori tidak dapat dihapus karena masih digunakan oleh produk aktif'
+            });
+        }
 
+        await req.db.query(
+            'UPDATE products SET category_id = NULL WHERE category_id = ? AND COALESCE(is_deleted, 0) = 1',
+            [id]
+        );
+        const [result] = await req.db.query('DELETE FROM categories WHERE id = ?', [id]);
         if (result.affectedRows === 0) {
-            return res.status(404).json({ message: 'Produk tidak ditemukan' });
+            return res.status(404).json({ message: 'Kategori tidak ditemukan' });
         }
 
-        // Log activity
-        await logActivity(req.user.id, 'DELETE_PRODUCT', productName, `Hapus produk ID: ${id}`, req.ip, req.user.name);
-
-        res.json({ message: 'Produk berhasil dihapus!' });
+        res.json({ message: 'Kategori berhasil dihapus!' });
     } catch (error) {
         console.error(error);
-        res.status(500).json({ message: 'Gagal menghapus produk (Mungkin karena sudah digunakan pada transaksi)' });
+        res.status(500).json({ message: 'Gagal menghapus kategori' });
     }
 });
 
-// 6. POST Stok Opname (Individual)
-router.post('/:id/opname', verifyToken, requireRole(['admin', 'kasir', 'operator']), async (req, res) => {
-    try {
-        const { id } = req.params;
-        const { actualStock, notes } = req.body;
-
-        if (actualStock === undefined || actualStock < 0) {
-            return res.status(400).json({ message: 'Stok aktual harus diisi dengan angka valid' });
-        }
-
-        const connection = await req.db.getConnection();
-        try {
-            await connection.beginTransaction();
-
-            const [rows] = await connection.query('SELECT stock, name FROM products WHERE id = ?', [id]);
-            if (rows.length === 0) throw new Error('Produk tidak ditemukan');
-
-            const systemStock = rows[0].stock;
-            const diff = actualStock - systemStock;
-
-            if (diff === 0) {
-                await connection.rollback();
-                connection.release();
-                return res.json({ message: 'Stok sudah sesuai, tidak ada selisih.' });
-            }
-
-            await connection.query('UPDATE products SET stock = ? WHERE id = ?', [actualStock, id]);
-
-            await connection.query(
-                `INSERT INTO stock_movements (product_id, type, qty, reference, notes) 
-                 VALUES (?, 'adjust', ?, 'Opname', ?)`,
-                [id, diff, notes || `Penyesuaian stok opname (${systemStock} -> ${actualStock})`]
-            );
-
-            // Trigger stock check after opname
-            const { checkCriticalStock } = require('../utils/notificationHelper');
-            checkCriticalStock(connection, id).catch(err => console.error('Stock check error:', err));
-
-            // Log activity manually or using refined logger
-            await connection.query(
-                'INSERT INTO activity_log (user_id, user_name, action, target, detail, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
-                [req.user.id, req.user.name, 'STOK_OPNAME', 'Product', `Opname ${rows[0].name}: Fisik ${actualStock} (Selisih ${diff})`, req.ip || null]
-            );
-
-            await connection.commit();
-            res.json({ message: 'Stok Opname berhasil disimpan', actualStock, diff });
-        } catch (dbErr) {
-            await connection.rollback();
-            throw dbErr;
-        } finally {
-            connection.release();
-        }
-    } catch (error) {
-        res.status(500).json({ message: error.message || 'Gagal melakukan stok opname' });
-    }
-});
-
-// 7. GET Stock History
-router.get('/:id/history', verifyToken, async (req, res) => {
-    try {
-        const [rows] = await req.db.query('SELECT * FROM stock_movements WHERE product_id = ? ORDER BY date DESC LIMIT 100', [req.params.id]);
-        res.json(rows);
-    } catch (error) {
-        res.status(500).json({ message: 'Gagal mengambil history stok' });
-    }
-});
-
-// 8. POST Import Produk (Bulk)
-router.post('/import', verifyToken, requireRole(['admin']), async (req, res) => {
-    const { items } = req.body;
-    if (!items || !Array.isArray(items)) {
-        return res.status(400).json({ message: 'Data produk tidak valid' });
-    }
-
+// Shared Stock Opname Handler
+const handleStockOpname = async (req, res, productId) => {
+    const { actualStock, notes } = req.body;
     const connection = await req.db.getConnection();
+    let txStarted = false;
+
     try {
         await connection.beginTransaction();
-        
-        for (const item of items) {
-            const { code, name, category, buyPrice, sellPrice, stock, minStock, unit } = item;
-            
-            if (!name) continue; // Skip items without names
-            
-            const productCode = code || ('PRD-' + Math.random().toString(36).substr(2, 9).toUpperCase());
+        txStarted = true;
 
-            // Category lookup
-            let finalCategoryId = null;
-            if (category) {
-                const [cats] = await connection.query('SELECT id FROM categories WHERE name = ? OR id = ?', [category, category]);
-                if (cats.length > 0) {
-                    finalCategoryId = cats[0].id;
-                } else {
-                    // Auto-create category if it doesn't exist
-                    const newCatId = category.toLowerCase().replace(/[^a-z0-9]/g, '-').substring(0, 20) + '-' + Date.now().toString().slice(-4);
-                    await connection.query('INSERT INTO categories (id, name, emoji) VALUES (?, ?, ?)', [newCatId, category, '📦']);
-                    finalCategoryId = newCatId;
-                }
-            }
-
-            // Check if exists by code
-            const [existing] = await connection.query('SELECT id FROM products WHERE code = ?', [productCode]);
-            
-            if (existing.length > 0) {
-                // Update
-                await connection.query(`
-                    UPDATE products 
-                    SET name = ?, category_id = ?, buy_price = ?, sell_price = ?, 
-                        stock = ?, min_stock = ?, unit = ?
-                    WHERE code = ?
-                `, [name, finalCategoryId, buyPrice || 0, sellPrice || 0, stock || 0, minStock || 0, unit || 'pcs', productCode]);
-            } else {
-                // Insert
-                const newId = 'p' + Date.now() + Math.random().toString(36).substr(2, 5);
-                await connection.query(`
-                    INSERT INTO products 
-                    (id, code, name, category_id, buy_price, sell_price, stock, min_stock, unit, emoji) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                `, [newId, productCode, name, finalCategoryId, buyPrice || 0, sellPrice || 0, stock || 0, minStock || 0, unit || 'pcs', '📦']);
-            }
+        const [rows] = await connection.query(
+            'SELECT stock, name FROM products WHERE id = ? AND COALESCE(is_deleted, 0) = 0',
+            [productId]
+        );
+        if (rows.length === 0) {
+            await connection.rollback();
+            txStarted = false;
+            return res.status(404).json({ message: 'Produk tidak ditemukan' });
         }
 
+        const systemStock = Number(rows[0].stock || 0);
+        const diff = actualStock - systemStock;
+
+        if (diff === 0) {
+            await connection.rollback();
+            txStarted = false;
+            return res.json({ message: 'Stok sudah sesuai, tidak ada selisih.', actualStock, diff: 0 });
+        }
+
+        await connection.query(
+            'UPDATE products SET stock = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            [actualStock, productId]
+        );
+
+        await connection.query(
+            `INSERT INTO stock_movements (product_id, type, qty, reference, notes, date, created_at)
+             VALUES (?, 'adjust', ?, 'Opname', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+            [productId, diff, notes || `Penyesuaian stok opname (${systemStock} -> ${actualStock})`]
+        );
+
+        await connection.query(
+            'INSERT INTO activity_log (user_id, user_name, action, target, detail, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
+            [req.user.id, req.user.name, 'STOK_OPNAME', 'Product', `Opname ${rows[0].name}: Fisik ${actualStock} (Selisih ${diff})`, req.ip || null]
+        );
+
         await connection.commit();
-        res.json({ message: `Berhasil mengimpor ${items.length} produk` });
+        txStarted = false;
+
+        const { checkCriticalStock } = require('../utils/notificationHelper');
+        checkCriticalStock(req.db, productId).catch((err) => console.error('Stock check error:', err));
+
+        return res.json({ message: 'Stok Opname berhasil disimpan', actualStock, diff });
     } catch (error) {
-        await connection.rollback();
-        console.error('Import error:', error);
-        res.status(500).json({ message: 'Gagal mengimpor data produk' });
+        if (txStarted) {
+            try { await connection.rollback(); } catch (_) {}
+        }
+        console.error('Stock opname error:', error);
+        return res.status(500).json({ message: 'Gagal melakukan stok opname' });
     } finally {
         connection.release();
     }
-});
+};
 
-// 8b. GET Histori Barang Rusak
+// 8b. GET Histori Barang Rusak (must be before /:id)
 router.get('/damaged', verifyToken, async (req, res) => {
     try {
         const [rows] = await req.db.query(`
-            SELECT sm.*, p.name as productName, p.unit 
+            SELECT sm.id, sm.product_id, sm.type, sm.qty, sm.reference, sm.notes,
+                   COALESCE(sm.date, sm.created_at) AS effective_date,
+                   sm.created_at,
+                   p.name AS productName, p.unit
             FROM stock_movements sm
             JOIN products p ON sm.product_id = p.id
             WHERE sm.reference = 'Barang Rusak'
-            ORDER BY sm.date DESC
+            ORDER BY COALESCE(sm.date, sm.created_at) DESC, sm.id DESC
             LIMIT 100
         `);
-        // Map date to createdAt for frontend consistency if needed
-        const mapped = rows.map(r => ({
+        const mapped = rows.map((r) => ({
             ...r,
-            createdAt: r.date 
+            date: r.effective_date,
+            createdAt: r.effective_date,
+            quantity: r.qty,
+            note: r.notes
         }));
         res.json(mapped);
     } catch (error) {
@@ -355,50 +317,320 @@ router.get('/damaged', verifyToken, async (req, res) => {
     }
 });
 
-// 9. POST Lapor Barang Rusak
-router.post('/report-damaged', verifyToken, requireRole(['admin', 'kasir', 'operator']), async (req, res) => {
-    const { productId, qty, notes } = req.body;
+// 6b. POST Stock Opname Alias (StockOpnameModal.jsx)
+router.post('/stock-opname', verifyToken, requireRole(['admin', 'kasir', 'operator']), validate(stockOpnameBodySchema), async (req, res) => {
+    return handleStockOpname(req, res, req.body.productId);
+});
 
-    if (!productId || !qty || qty <= 0) {
-        return res.status(400).json({ message: 'Data tidak valid (ID Barang dan Jumlah wajib diisi)' });
-    }
-
+// 8. POST Import Produk (Bulk)
+router.post('/import', verifyToken, requireRole(['admin']), validate(importProductsSchema), async (req, res) => {
+    const { items } = req.body;
     const connection = await req.db.getConnection();
+    let txStarted = false;
+
     try {
         await connection.beginTransaction();
+        txStarted = true;
 
-        const [rows] = await connection.query('SELECT stock, name FROM products WHERE id = ?', [productId]);
-        if (rows.length === 0) throw new Error('Produk tidak ditemukan');
+        for (const item of items) {
+            const { code, name, category, buyPrice, sellPrice, stock, minStock, unit } = item;
+            const productCode = code || ('PRD-' + crypto.randomUUID().slice(0, 8).toUpperCase());
 
-        const currentStock = rows[0].stock;
-        if (currentStock < qty) {
-            throw new Error(`Stok tidak mencukupi (Tersedia: ${currentStock})`);
+            let finalCategoryId = null;
+            if (category) {
+                const [cats] = await connection.query(
+                    'SELECT id FROM categories WHERE name = ? OR id = ?',
+                    [category, category]
+                );
+                if (cats.length > 0) {
+                    finalCategoryId = cats[0].id;
+                } else {
+                    const newCatId = 'cat-' + crypto.randomUUID();
+                    await connection.query(
+                        'INSERT INTO categories (id, name, type, emoji) VALUES (?, ?, ?, ?)',
+                        [newCatId, category, 'barang', '📦']
+                    );
+                    finalCategoryId = newCatId;
+                }
+            }
+
+            const [existing] = await connection.query('SELECT id FROM products WHERE code = ?', [productCode]);
+            if (existing.length > 0) {
+                await connection.query(`
+                    UPDATE products
+                    SET name = ?, category_id = ?, buy_price = ?, sell_price = ?,
+                        stock = ?, min_stock = ?, unit = ?, is_deleted = 0, updated_at = CURRENT_TIMESTAMP
+                    WHERE code = ?
+                `, [name, finalCategoryId, buyPrice || 0, sellPrice || 0, stock || 0, minStock || 0, unit || 'pcs', productCode]);
+            } else {
+                const newId = 'p-' + crypto.randomUUID();
+                await connection.query(`
+                    INSERT INTO products
+                    (id, code, name, category_id, buy_price, sell_price, stock, min_stock, unit, type, emoji, is_deleted, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'barang', '📦', 0, CURRENT_TIMESTAMP)
+                `, [newId, productCode, name, finalCategoryId, buyPrice || 0, sellPrice || 0, stock || 0, minStock || 0, unit || 'pcs']);
+            }
         }
 
-        // 1. Kurangi stok produk
-        await connection.query('UPDATE products SET stock = stock - ? WHERE id = ?', [qty, productId]);
+        await connection.commit();
+        txStarted = false;
+        res.json({ message: `Berhasil mengimpor ${items.length} produk` });
+    } catch (error) {
+        if (txStarted) {
+            try { await connection.rollback(); } catch (_) {}
+        }
+        console.error('Import error:', error);
+        res.status(500).json({ message: 'Gagal mengimpor data produk' });
+    } finally {
+        connection.release();
+    }
+});
 
-        // 2. Catat di stock_movements
+// 9. POST Lapor Barang Rusak
+router.post('/report-damaged', verifyToken, requireRole(['admin', 'kasir', 'operator']), validate(reportDamagedSchema), async (req, res) => {
+    const { productId, qty, notes } = req.body;
+    const connection = await req.db.getConnection();
+    let txStarted = false;
+
+    try {
+        await connection.beginTransaction();
+        txStarted = true;
+
+        const [rows] = await connection.query(
+            'SELECT stock, name FROM products WHERE id = ? AND COALESCE(is_deleted, 0) = 0',
+            [productId]
+        );
+        if (rows.length === 0) {
+            await connection.rollback();
+            txStarted = false;
+            return res.status(404).json({ message: 'Produk tidak ditemukan' });
+        }
+
+        const currentStock = Number(rows[0].stock || 0);
+        if (currentStock < qty) {
+            await connection.rollback();
+            txStarted = false;
+            return res.status(409).json({ message: `Stok tidak mencukupi (Tersedia: ${currentStock})` });
+        }
+
         await connection.query(
-            `INSERT INTO stock_movements (product_id, type, qty, reference, notes) 
-             VALUES (?, 'out', ?, 'Barang Rusak', ?)`,
+            'UPDATE products SET stock = stock - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            [qty, productId]
+        );
+
+        await connection.query(
+            `INSERT INTO stock_movements (product_id, type, qty, reference, notes, date, created_at)
+             VALUES (?, 'out', ?, 'Barang Rusak', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
             [productId, qty, notes || 'Dilaporkan rusak']
         );
 
-        // 3. Log activity
         await connection.query(
             'INSERT INTO activity_log (user_id, user_name, action, target, detail, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
             [req.user.id, req.user.name, 'REPORT_DAMAGED', 'Product', `Lapor ${rows[0].name} Rusak: ${qty} unit`, req.ip || null]
         );
 
         await connection.commit();
+        txStarted = false;
         res.json({ message: 'Laporan barang rusak berhasil disimpan', productId, qty });
     } catch (error) {
-        await connection.rollback();
+        if (txStarted) {
+            try { await connection.rollback(); } catch (_) {}
+        }
         console.error('Damaged goods error:', error);
-        res.status(500).json({ message: error.message || 'Gagal melaporkan barang rusak' });
+        res.status(500).json({ message: 'Gagal melaporkan barang rusak' });
     } finally {
         connection.release();
+    }
+});
+
+// 1c. GET Single Produk (must be after static routes)
+router.get('/:id', verifyToken, async (req, res) => {
+    try {
+        const [rows] = await req.db.query(`
+            SELECT p.id, p.code, p.name, p.category_id as categoryId,
+                   p.buy_price as buyPrice, p.sell_price as sellPrice,
+                   p.stock, p.min_stock as minStock, p.unit, p.type, p.emoji, p.image,
+                   p.material_id as materialId, p.material_qty as materialQty,
+                   p.updated_at as updatedAt,
+                   m.nama_bahan as materialName, m.stok_saat_ini as materialStock, m.satuan as materialUnit,
+                   c.name as category_name, c.emoji as category_emoji
+            FROM products p
+            LEFT JOIN categories c ON p.category_id = c.id
+            LEFT JOIN materials m ON p.material_id = m.id
+            WHERE p.id = ? AND COALESCE(p.is_deleted, 0) = 0
+        `, [req.params.id]);
+
+        if (rows.length === 0) {
+            return res.status(404).json({ message: 'Produk tidak ditemukan' });
+        }
+        res.json(rows[0]);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: 'Gagal memuat detail produk' });
+    }
+});
+
+// 7. GET Stock History
+router.get('/:id/history', verifyToken, async (req, res) => {
+    try {
+        const [rows] = await req.db.query(
+            `SELECT id, product_id, type, qty, reference, notes,
+                    COALESCE(date, created_at) AS date,
+                    created_at
+             FROM stock_movements
+             WHERE product_id = ?
+             ORDER BY COALESCE(date, created_at) DESC, id DESC
+             LIMIT 100`,
+            [req.params.id]
+        );
+        res.json(rows);
+    } catch (error) {
+        res.status(500).json({ message: 'Gagal mengambil history stok' });
+    }
+});
+
+// 6. POST Stok Opname (Individual)
+router.post('/:id/opname', verifyToken, requireRole(['admin', 'kasir', 'operator']), validate(opnameSchema), async (req, res) => {
+    return handleStockOpname(req, res, req.params.id);
+});
+
+// 3. POST Tambah Produk Baru
+router.post('/', verifyToken, requireRole(['kasir', 'admin']), handleSingleUpload('image'), cleanupUploadOnError, validate(productSchema), async (req, res) => {
+    try {
+        const {
+            code, name, categoryId, buyPrice, sellPrice, stock, minStock,
+            unit, emoji, type, materialId, material_id, materialQty, material_qty
+        } = req.body;
+        const imageUrl = req.file ? `/uploads/products/${req.file.filename}` : null;
+        const productType = type === 'jasa' ? 'jasa' : 'barang';
+        const targetMaterialId = materialId || material_id || null;
+        const targetMaterialQty = Number(materialQty ?? material_qty) || 1.0;
+
+        const [existing] = await req.db.query('SELECT id FROM products WHERE code = ?', [code]);
+        if (existing.length > 0) {
+            unlinkUploadedFile(req.file);
+            return res.status(409).json({ message: 'Kode produk ini sudah dipakai!' });
+        }
+
+        const newId = 'p-' + crypto.randomUUID();
+        const resolvedEmoji = emoji || (productType === 'jasa' ? '🛠️' : '📦');
+        const resolvedStock = productType === 'jasa' ? 999999 : stock;
+
+        await req.db.query(`
+            INSERT INTO products
+            (id, code, name, category_id, buy_price, sell_price, stock, min_stock, unit, type, emoji, image, material_id, material_qty, is_deleted, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)
+        `, [
+            newId, code, name, categoryId || null, buyPrice, sellPrice,
+            resolvedStock, minStock, unit, productType, resolvedEmoji,
+            imageUrl, targetMaterialId, targetMaterialQty
+        ]);
+
+        await logActivity(req.user.id, 'CREATE_PRODUCT', name, `Tambah ${productType}: ${name} (${code})`, req.ip, req.user.name);
+
+        res.status(201).json({ message: 'Produk berhasil ditambahkan!', id: newId, image: imageUrl });
+    } catch (error) {
+        unlinkUploadedFile(req.file);
+        console.error(error);
+        res.status(500).json({ message: 'Gagal menyimpan produk' });
+    }
+});
+
+// 4. PUT Update Produk
+router.put('/:id', verifyToken, requireRole(['kasir', 'admin']), handleSingleUpload('image'), cleanupUploadOnError, validate(productSchema), async (req, res) => {
+    try {
+        const { id } = req.params;
+        const {
+            code, name, categoryId, buyPrice, sellPrice, stock, minStock,
+            unit, emoji, type, materialId, material_id, materialQty, material_qty
+        } = req.body;
+        const imageUrl = req.file ? `/uploads/products/${req.file.filename}` : null;
+        const productType = type === 'jasa' ? 'jasa' : 'barang';
+        const targetMaterialId = materialId || material_id || null;
+        const targetMaterialQty = Number(materialQty ?? material_qty) || 1.0;
+
+        const [currentRows] = await req.db.query(
+            'SELECT id, emoji FROM products WHERE id = ? AND COALESCE(is_deleted, 0) = 0',
+            [id]
+        );
+        if (currentRows.length === 0) {
+            unlinkUploadedFile(req.file);
+            return res.status(404).json({ message: 'Produk tidak ditemukan' });
+        }
+
+        const [existing] = await req.db.query('SELECT id FROM products WHERE code = ? AND id != ?', [code, id]);
+        if (existing.length > 0) {
+            unlinkUploadedFile(req.file);
+            return res.status(409).json({ message: 'Kode produk sudah dipakai oleh produk lain!' });
+        }
+
+        const nextEmoji = emoji !== undefined ? emoji : currentRows[0].emoji;
+        const resolvedStock = productType === 'jasa' ? 999999 : stock;
+
+        let query = `
+            UPDATE products
+            SET code = ?, name = ?, category_id = ?, buy_price = ?, sell_price = ?,
+                stock = ?, min_stock = ?, unit = ?, type = ?, emoji = ?,
+                material_id = ?, material_qty = ?, updated_at = CURRENT_TIMESTAMP
+        `;
+        const params = [
+            code, name, categoryId || null, buyPrice, sellPrice,
+            resolvedStock, minStock, unit, productType, nextEmoji,
+            targetMaterialId, targetMaterialQty
+        ];
+
+        if (imageUrl) {
+            query += ', image = ?';
+            params.push(imageUrl);
+        }
+
+        query += ' WHERE id = ? AND COALESCE(is_deleted, 0) = 0';
+        params.push(id);
+
+        const [result] = await req.db.query(query, params);
+        if (result.affectedRows === 0) {
+            unlinkUploadedFile(req.file);
+            return res.status(404).json({ message: 'Produk tidak ditemukan' });
+        }
+
+        await logActivity(req.user.id, 'UPDATE_PRODUCT', name, `Update ${productType}: ${name}`, req.ip, req.user.name);
+
+        res.json({ message: 'Produk berhasil diperbarui!', image: imageUrl });
+    } catch (error) {
+        unlinkUploadedFile(req.file);
+        console.error(error);
+        res.status(500).json({ message: 'Gagal update produk' });
+    }
+});
+
+// 5. DELETE Hapus Produk (Soft-Delete)
+router.delete('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
+    try {
+        const { id } = req.params;
+        const [prodArr] = await req.db.query(
+            'SELECT name FROM products WHERE id = ? AND COALESCE(is_deleted, 0) = 0',
+            [id]
+        );
+        if (prodArr.length === 0) {
+            return res.status(404).json({ message: 'Produk tidak ditemukan' });
+        }
+
+        const productName = prodArr[0].name;
+        const [result] = await req.db.query(
+            'UPDATE products SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND COALESCE(is_deleted, 0) = 0',
+            [id]
+        );
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ message: 'Produk tidak ditemukan' });
+        }
+
+        await logActivity(req.user.id, 'DELETE_PRODUCT', productName, `Hapus produk ID: ${id}`, req.ip, req.user.name);
+
+        res.json({ message: 'Produk berhasil dihapus!' });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: 'Gagal menghapus produk' });
     }
 });
 

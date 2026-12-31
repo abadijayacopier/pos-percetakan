@@ -1,23 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { FiPrinter, FiArrowLeft } from 'react-icons/fi';
 import SalarySlipProMax from '../components/SalarySlipProMax';
 
 export default function PrintSalarySlipPage({ onNavigate, pageState }) {
     const [salaryData] = useState(pageState?.salary || null);
     const [period] = useState(pageState?.period || { month: new Date().getMonth() + 1, year: new Date().getFullYear() });
-    const [storeSettings, setStoreSettings] = useState(null);
-
-    useEffect(() => {
-        // Use localStorage first for speed and reliability
+    const [storeSettings] = useState(() => {
         const saved = localStorage.getItem('abadi_store_settings');
-        if (saved) {
-            try {
-                setStoreSettings(JSON.parse(saved));
-            } catch (e) {
-                console.error('Failed to parse store settings:', e);
-            }
+        if (!saved) return null;
+        try {
+            return JSON.parse(saved);
+        } catch (e) {
+            console.error('Failed to parse store settings:', e);
+            return null;
         }
-    }, []);
+    });
 
     if (!salaryData) {
         return (
@@ -56,7 +53,7 @@ export default function PrintSalarySlipPage({ onNavigate, pageState }) {
                 </div>
                 <button 
                     onClick={() => window.print()}
-                    className="bg-indigo-600 text-white px-6 py-3 rounded-2xl font-black uppercase tracking-widest text-[10px] flex items-center gap-2 hover:bg-indigo-700 shadow-lg shadow-indigo-500/20 active:scale-95 transition-all"
+                    className="bg-blue-600 text-white px-6 py-3 rounded-2xl font-black uppercase tracking-widest text-[10px] flex items-center gap-2 hover:bg-blue-700 shadow-lg shadow-blue-500/20 active:scale-95 transition-all"
                 >
                     <FiPrinter size={16} /> Cetak Slip
                 </button>

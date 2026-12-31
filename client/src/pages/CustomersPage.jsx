@@ -4,16 +4,43 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { customerSchema } from '../validations/customerSchema';
 import api from '../services/api';
-import { formatRupiah, formatDate } from '../utils';
+import { formatRupiah } from '../utils';
 import Modal from '../components/Modal';
-import { FiUsers, FiPlus, FiEdit, FiTrash2, FiSearch, FiSave, FiX, FiStar, FiBriefcase, FiUser, FiCpu, FiPhone, FiMapPin, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
+import PageHeader from '../components/ui/PageHeader';
+import StatStrip from '../components/ui/StatStrip';
+import DataToolbar from '../components/ui/DataToolbar';
+import CompactPagination from '../components/ui/CompactPagination';
+import ViewModeToggle from '../components/ui/ViewModeToggle';
+import LoadingState from '../components/ui/LoadingState';
+import ErrorState from '../components/ui/ErrorState';
+import { FiUsers, FiPlus, FiEdit, FiTrash2, FiStar, FiBriefcase, FiUser, FiCpu, FiPhone, FiMapPin, FiSave } from 'react-icons/fi';
 import Swal from 'sweetalert2';
 
 const TYPE_MAP = {
-    walkin: { label: 'Walk-in', color: '#6b7280', bg: '#f3f4f6', icon: <FiUser size={12} /> },
-    vip: { label: 'VIP', color: '#f59e0b', bg: '#fef3c7', icon: <FiStar size={12} /> },
-    corporate: { label: 'Corporate', color: '#3b82f6', bg: '#dbeafe', icon: <FiBriefcase size={12} /> },
-    service: { label: 'Service', color: '#10b981', bg: '#d1fae5', icon: <FiCpu size={12} /> },
+    walkin: {
+        label: 'Walk-in',
+        icon: <FiUser size={12} />,
+        badge: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+        avatar: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+    },
+    vip: {
+        label: 'VIP',
+        icon: <FiStar size={12} />,
+        badge: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20',
+        avatar: 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400',
+    },
+    corporate: {
+        label: 'Corporate',
+        icon: <FiBriefcase size={12} />,
+        badge: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20',
+        avatar: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400',
+    },
+    service: {
+        label: 'Service',
+        icon: <FiCpu size={12} />,
+        badge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20',
+        avatar: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400',
+    },
 };
 
 const emptyForm = { name: '', phone: '', address: '', type: 'walkin', company: '' };
@@ -21,13 +48,15 @@ const emptyForm = { name: '', phone: '', address: '', type: 'walkin', company: '
 export default function CustomersPage() {
     const { user } = useAuth();
     const [customers, setCustomers] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
     const [search, setSearch] = useState('');
     const [filterType, setFilterType] = useState('all');
     const [showModal, setShowModal] = useState(false);
     const [editItem, setEditItem] = useState(null);
-    const [confirmDelete, setConfirmDelete] = useState(null);
     const [page, setPage] = useState(1);
-    const PER_PAGE = 10;
+    const [viewMode, setViewMode] = useState('card');
+    const PER_PAGE = 15;
 
     const { register, handleSubmit, reset, formState: { errors, isValid } } = useForm({
         resolver: zodResolver(customerSchema),
@@ -36,16 +65,29 @@ export default function CustomersPage() {
     });
 
     const reload = async () => {
+        setLoading(true);
+        setError(null);
         try {
             const res = await api.get('/customers');
             setCustomers(res.data || []);
         } catch (e) {
             console.error('Failed to load customers', e);
+            setError('Gagal memuat data pelanggan.');
+        } finally {
+            setLoading(false);
         }
     };
 
     useEffect(() => {
-        reload();
+        let mounted = true;
+        api.get('/customers')
+            .then(res => { if (mounted) setCustomers(res.data || []); })
+            .catch(e => {
+                console.error('Failed to load customers', e);
+                if (mounted) setError('Gagal memuat data pelanggan.');
+            })
+            .finally(() => { if (mounted) setLoading(false); });
+        return () => { mounted = false; };
     }, []);
 
     const filtered = useMemo(() => {
@@ -141,179 +183,223 @@ export default function CustomersPage() {
                 await api.delete(`/customers/${c.id}`);
                 Swal.fire({ icon: 'success', title: 'Terhapus!', text: 'Pelanggan berhasil dihapus.', timer: 1500, showConfirmButton: false });
                 reload();
-            } catch (e) {
+            } catch {
                 Swal.fire({ icon: 'error', title: 'Gagal', text: 'Gagal menghapus pelanggan.' });
             }
         }
     };
 
     return (
-        <div className="p-4 sm:p-8 space-y-8 font-display bg-slate-50/30 dark:bg-transparent min-h-screen">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 text-slate-900 dark:text-white">
-                <div>
-                    <h1 className="text-2xl font-black flex items-center gap-3">
-                        <span className="p-2.5 bg-blue-600 rounded-xl text-white shadow-lg shadow-blue-200 dark:shadow-none"><FiUsers /></span>
-                        Data Pelanggan
-                    </h1>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-2 ml-1">Kelola data pelanggan & manajemen member</p>
-                </div>
-                <button className="flex w-full sm:w-auto items-center justify-center gap-2 px-6 py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl transition-all shadow-lg shadow-blue-100 dark:shadow-none active:scale-95" onClick={openAdd}>
-                    <FiPlus /> Tambah Pelanggan
-                </button>
-            </div>
+        <div className="p-3 sm:p-5 space-y-4 max-w-[1600px] mx-auto">
+            <PageHeader
+                icon={<FiUsers />}
+                title="Data Pelanggan"
+                subtitle="Kelola data pelanggan, member VIP, korporasi & riwayat transaksi"
+                actions={
+                    <button
+                        type="button"
+                        onClick={openAdd}
+                        className="h-9 px-3.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 shadow-xs"
+                    >
+                        <FiPlus size={15} /> Tambah Pelanggan
+                    </button>
+                }
+            />
 
-            {/* Stats Overview */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {[
-                    { label: 'Total Pelanggan', value: customers.length, icon: <FiUsers />, color: 'blue', tag: 'Total Database' },
-                    { label: 'VIP Pelanggan', value: typeCount('vip'), icon: <FiStar />, color: 'amber', tag: 'Level VIP' },
-                    { label: 'Kemitraan Corp', value: typeCount('corporate'), icon: <FiBriefcase />, color: 'emerald', tag: 'Corporate' },
-                    { label: 'Antrean Servis', value: typeCount('service'), icon: <FiCpu />, color: 'emerald', tag: 'Service Only' },
-                ].map(s => (
-                    <div key={s.label} className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm group hover:shadow-md transition-all">
-                        <div className="flex justify-between items-start mb-4">
-                            <div className={`p-3 bg-${s.color}-100 dark:bg-${s.color}-900/30 text-${s.color}-600 dark:text-${s.color}-400 rounded-xl`}>
-                                {s.icon}
-                            </div>
-                            <span className={`text-[9px] font-black px-2 py-1 rounded bg-${s.color}-50 dark:bg-${s.color}-900/20 text-${s.color}-600 dark:text-${s.color}-400 uppercase tracking-widest`}>
-                                {s.tag}
-                            </span>
-                        </div>
-                        <p className="text-slate-500 dark:text-slate-400 text-[10px] font-black uppercase tracking-[0.15em]">{s.label}</p>
-                        <h3 className="text-2xl font-black mt-1 text-slate-900 dark:text-white">{s.value}</h3>
-                    </div>
-                ))}
-            </div>
+            <StatStrip
+                columns={4}
+                items={[
+                    { label: 'Total Pelanggan', value: customers.length, icon: <FiUsers />, tone: 'blue', sub: 'Database' },
+                    { label: 'VIP Pelanggan', value: typeCount('vip'), icon: <FiStar />, tone: 'amber', sub: 'Member VIP' },
+                    { label: 'Kemitraan Corp', value: typeCount('corporate'), icon: <FiBriefcase />, tone: 'teal', sub: 'Corporate' },
+                    { label: 'Pelanggan Servis', value: typeCount('service'), icon: <FiCpu />, tone: 'emerald', sub: 'Service' },
+                ]}
+            />
 
-            {/* Main Content Card */}
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col min-h-0 md:min-h-[500px]">
-                {/* Filter & Search Bar */}
-                <div className="p-6 border-b border-slate-50 dark:border-slate-800 flex flex-col lg:flex-row justify-between items-center gap-6 bg-slate-50/50 dark:bg-slate-800/30">
-                    <div className="relative w-full lg:w-96 group">
-                        <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-500 transition-colors" />
-                        <input
-                            className="w-full pl-12 pr-4 py-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl text-sm font-bold shadow-sm outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all dark:text-white"
-                            placeholder="Cari nama / telepon / perusahaan..."
-                            value={search}
-                            onChange={e => handleSearch(e.target.value)}
-                        />
-                    </div>
-
-                    <div className="flex bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm w-full lg:w-auto overflow-x-auto no-scrollbar">
-                        <button
-                            className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${filterType === 'all'
-                                ? 'bg-blue-600 text-white shadow-lg shadow-blue-100 dark:shadow-none'
-                                : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
-                                }`}
-                            onClick={() => handleFilter('all')}
-                        >
-                            Semua
-                        </button>
-                        {Object.entries(TYPE_MAP).map(([key, t]) => (
+            <div className="bg-white dark:bg-[#111c2e] rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden flex flex-col">
+                <DataToolbar
+                    search={search}
+                    onSearchChange={handleSearch}
+                    searchPlaceholder="Cari nama / telepon / perusahaan..."
+                    leftSlot={
+                        <div className="flex items-center gap-1 bg-white dark:bg-[#0b1320] p-1 rounded-lg border border-slate-200 dark:border-slate-700 overflow-x-auto no-scrollbar">
                             <button
-                                key={key}
-                                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${filterType === key
-                                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-100 dark:shadow-none'
-                                    : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                                type="button"
+                                onClick={() => handleFilter('all')}
+                                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${filterType === 'all'
+                                    ? 'bg-blue-600 text-white'
+                                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                                     }`}
-                                onClick={() => handleFilter(key)}
                             >
-                                {t.icon} {t.label}
+                                Semua
                             </button>
-                        ))}
-                    </div>
-                </div>
-
-                {/* Table Section */}
-                <div className="flex-1 overflow-auto">
-                    {paginated.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center py-32 text-slate-300 dark:text-slate-700">
-                            <div className="p-6 bg-slate-50 dark:bg-slate-800/50 rounded-full mb-4">
-                                <FiUsers size={48} className="opacity-20" />
-                            </div>
-                            <p className="text-sm font-black uppercase tracking-[0.2em]">{search ? 'Pelanggan tidak ditemukan' : 'Database masih kosong'}</p>
+                            {Object.entries(TYPE_MAP).map(([key, t]) => (
+                                <button
+                                    key={key}
+                                    type="button"
+                                    onClick={() => handleFilter(key)}
+                                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${filterType === key
+                                        ? 'bg-blue-600 text-white'
+                                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                        }`}
+                                >
+                                    {t.icon} {t.label}
+                                </button>
+                            ))}
                         </div>
-                    ) : (
-                        <table className="w-full text-left">
-                            <thead className="bg-slate-50/50 dark:bg-slate-800/30">
-                                <tr>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Info Pelanggan</th>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Telepon</th>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Kategori</th>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Afiliasi</th>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-center">Loyalty</th>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Total Belanja</th>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-right">Kelola</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
-                                {paginated.map(c => {
-                                    const t = TYPE_MAP[c.type] || TYPE_MAP.walkin;
-                                    const colorMap = {
-                                        walkin: 'emerald',
-                                        vip: 'amber',
-                                        corporate: 'blue',
-                                        service: 'emerald'
-                                    };
-                                    const cColor = colorMap[c.type] || 'slate';
+                    }
+                    rightSlot={
+                        <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
+                    }
+                />
 
-                                    return (
-                                        <tr key={c.id} className="group hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-all">
-                                            <td className="px-8 py-5">
-                                                <div className="flex items-center gap-4">
-                                                    <div className={`w-10 h-10 rounded-xl bg-${cColor}-50 dark:bg-${cColor}-900/20 text-${cColor}-600 dark:text-${cColor}-400 flex items-center justify-center font-black text-sm uppercase ring-1 ring-${cColor}-100 dark:ring-0`}>
+                <div className="overflow-x-auto">
+                    {error && <ErrorState message={error} onRetry={reload} className="m-3.5" />}
+                    {loading ? (
+                        <LoadingState variant="skeleton" rows={4} className="p-3.5" />
+                    ) : paginated.length === 0 ? (
+                        <div className="py-16 text-center text-slate-400">
+                            <FiUsers size={36} className="mx-auto mb-2 opacity-30" />
+                            <p className="text-xs font-semibold uppercase tracking-wider">{search ? 'Pelanggan tidak ditemukan' : 'Database masih kosong'}</p>
+                        </div>
+                    ) : viewMode === 'card' ? (
+                        <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                            {paginated.map(c => {
+                                const t = TYPE_MAP[c.type] || TYPE_MAP.walkin;
+                                return (
+                                    <div
+                                        key={c.id}
+                                        className="bg-slate-50/70 dark:bg-slate-900/50 rounded-xl p-3.5 border border-slate-200/80 dark:border-slate-800 hover:border-blue-500/50 transition-colors flex flex-col justify-between gap-3"
+                                    >
+                                        <div>
+                                            <div className="flex items-start justify-between gap-2 mb-2.5">
+                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                    <div className={`size-9 rounded-lg flex items-center justify-center font-bold text-sm uppercase shrink-0 ${t.avatar}`}>
                                                         {c.name.substring(0, 1)}
                                                     </div>
-                                                    <div className="flex flex-col">
-                                                        <span className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight group-hover:text-blue-600 transition-colors">
+                                                    <div className="min-w-0">
+                                                        <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase truncate">
                                                             {c.name}
-                                                        </span>
-                                                        <span className="text-[10px] text-slate-400 font-bold uppercase flex items-center gap-1 mt-0.5">
-                                                            <FiMapPin size={10} /> {c.address || 'Alamat tidak diatur'}
+                                                        </h4>
+                                                        <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                                                            {c.company || 'Personal / Umum'}
                                                         </span>
                                                     </div>
                                                 </div>
-                                            </td>
-                                            <td className="px-8 py-5">
-                                                <div className="flex flex-col">
-                                                    <span className="text-sm font-bold text-slate-600 dark:text-slate-400 tracking-tight flex items-center gap-2">
-                                                        <FiPhone className="text-slate-300" size={12} /> {c.phone || '---'}
-                                                    </span>
-                                                </div>
-                                            </td>
-                                            <td className="px-8 py-5">
-                                                <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border
-                                                    bg-${cColor}-50 text-${cColor}-600 border-${cColor}-100 dark:bg-${cColor}-900/20 dark:border-${cColor}-800`}>
+
+                                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase border shrink-0 ${t.badge}`}>
                                                     {t.icon} {t.label}
-                                                </div>
-                                            </td>
-                                            <td className="px-8 py-5">
-                                                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest italic opacity-75">
-                                                    {c.company || 'Personal'}
                                                 </span>
-                                            </td>
-                                            <td className="px-8 py-5 text-center">
-                                                <div className="flex flex-col items-center">
-                                                    <span className="text-sm font-black text-slate-900 dark:text-white tracking-tighter">
-                                                        {c.totalTrx || 0}
-                                                    </span>
-                                                    <span className="text-[9px] font-bold text-slate-400 uppercase tracking-tighter opacity-60">Faktur</span>
+                                            </div>
+
+                                            <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300 border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                                                <div className="flex items-center gap-1.5">
+                                                    <FiPhone className="text-blue-500 shrink-0" size={12} />
+                                                    <span className="tabular-nums font-medium truncate">{c.phone || '-'}</span>
                                                 </div>
-                                            </td>
-                                            <td className="px-8 py-5">
-                                                <span className="text-sm font-black text-emerald-600 tracking-tighter italic">
+                                                <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                                                    <FiMapPin className="shrink-0" size={12} />
+                                                    <span className="truncate">{c.address || 'Alamat belum diatur'}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between">
+                                            <div>
+                                                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                                                     {formatRupiah(c.totalSpend || 0)}
                                                 </span>
+                                                <span className="text-[10px] text-slate-400 ml-1.5">({c.totalTrx || 0} Trx)</span>
+                                            </div>
+                                            <div className="flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    className="size-7 rounded-md flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors"
+                                                    onClick={() => openEdit(c)}
+                                                    title="Edit Pelanggan"
+                                                >
+                                                    <FiEdit size={14} />
+                                                </button>
+                                                {(user?.role === 'admin' || user?.role === 'pemilik') && (
+                                                    <button
+                                                        type="button"
+                                                        className="size-7 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                                                        onClick={() => handleDelete(c)}
+                                                        title="Hapus Data"
+                                                    >
+                                                        <FiTrash2 size={14} />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <table className="w-full text-left border-collapse">
+                            <thead>
+                                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                                    <th className="py-2.5 px-3">Pelanggan</th>
+                                    <th className="py-2.5 px-3">Telepon</th>
+                                    <th className="py-2.5 px-3">Kategori</th>
+                                    <th className="py-2.5 px-3">Afiliasi</th>
+                                    <th className="py-2.5 px-3 text-center">Transaksi</th>
+                                    <th className="py-2.5 px-3 text-right">Total Belanja</th>
+                                    <th className="py-2.5 px-3 text-right">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                                {paginated.map(c => {
+                                    const t = TYPE_MAP[c.type] || TYPE_MAP.walkin;
+                                    return (
+                                        <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                                            <td className="py-2 px-3">
+                                                <div className="flex items-center gap-2.5">
+                                                    <div className={`size-8 rounded-lg flex items-center justify-center font-bold text-xs uppercase shrink-0 ${t.avatar}`}>
+                                                        {c.name.substring(0, 1)}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <p className="font-bold text-slate-900 dark:text-white uppercase truncate max-w-[220px]">{c.name}</p>
+                                                        <p className="text-[11px] text-slate-400 truncate max-w-[220px]">{c.address || 'Alamat belum diatur'}</p>
+                                                    </div>
+                                                </div>
                                             </td>
-                                            <td className="px-8 py-5 text-right whitespace-nowrap">
-                                                <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-all transform group-hover:translate-x-0 translate-x-4">
-                                                    <button className="p-2.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-xl transition-all" onClick={() => openEdit(c)} title="Edit Profil">
-                                                        <FiEdit size={16} />
+                                            <td className="py-2 px-3 tabular-nums font-medium text-slate-600 dark:text-slate-300">
+                                                {c.phone || '-'}
+                                            </td>
+                                            <td className="py-2 px-3">
+                                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase border ${t.badge}`}>
+                                                    {t.icon} {t.label}
+                                                </span>
+                                            </td>
+                                            <td className="py-2 px-3 text-slate-500 dark:text-slate-400">
+                                                {c.company || 'Personal'}
+                                            </td>
+                                            <td className="py-2 px-3 text-center tabular-nums font-semibold text-slate-700 dark:text-slate-200">
+                                                {c.totalTrx || 0}
+                                            </td>
+                                            <td className="py-2 px-3 text-right tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+                                                {formatRupiah(c.totalSpend || 0)}
+                                            </td>
+                                            <td className="py-2 px-3 text-right whitespace-nowrap">
+                                                <div className="inline-flex items-center gap-1">
+                                                    <button
+                                                        type="button"
+                                                        className="size-7 rounded-md flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors"
+                                                        onClick={() => openEdit(c)}
+                                                        title="Edit Profil"
+                                                    >
+                                                        <FiEdit size={14} />
                                                     </button>
                                                     {(user?.role === 'admin' || user?.role === 'pemilik') && (
-                                                        <button className="p-2.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-xl transition-all" onClick={() => handleDelete(c)} title="Hapus Data">
-                                                            <FiTrash2 size={16} />
+                                                        <button
+                                                            type="button"
+                                                            className="size-7 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                                                            onClick={() => handleDelete(c)}
+                                                            title="Hapus Data"
+                                                        >
+                                                            <FiTrash2 size={14} />
                                                         </button>
                                                     )}
                                                 </div>
@@ -326,146 +412,101 @@ export default function CustomersPage() {
                     )}
                 </div>
 
-                {/* Pagination Footer */}
-                {filtered.length > PER_PAGE && (
-                    <div className="px-8 py-6 border-t border-slate-50 dark:border-slate-800 flex flex-col sm:flex-row justify-between items-center gap-6 bg-slate-50/20">
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">
-                            Menampilkan <span className="text-slate-900 dark:text-white">{(page - 1) * PER_PAGE + 1}</span> sampai <span className="text-slate-900 dark:text-white">{Math.min(page * PER_PAGE, filtered.length)}</span> dari <span className="text-slate-900 dark:text-white">{filtered.length}</span>
-                        </p>
-                        <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
-                            <button
-                                disabled={page <= 1}
-                                onClick={() => setPage(p => p - 1)}
-                                className="p-2 hover:bg-white dark:hover:bg-slate-900 rounded-xl disabled:opacity-30 transition-all shadow-sm group"
-                            >
-                                <FiChevronLeft size={18} className="group-active:-translate-x-1 transition-transform" />
-                            </button>
-                            <div className="flex gap-1 px-2">
-                                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                                    let pageNum = page;
-                                    if (totalPages <= 5) pageNum = i + 1;
-                                    else if (page <= 3) pageNum = i + 1;
-                                    else if (page >= totalPages - 2) pageNum = totalPages - 4 + i;
-                                    else pageNum = page - 2 + i;
-
-                                    return (
-                                        <button
-                                            key={pageNum}
-                                            className={`w-9 h-9 flex items-center justify-center rounded-xl text-[10px] font-black transition-all ${page === pageNum
-                                                ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-sm border border-slate-200 dark:border-slate-700'
-                                                : 'text-slate-400 hover:text-slate-600'
-                                                }`}
-                                            onClick={() => setPage(pageNum)}
-                                        >
-                                            {pageNum}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                            <button
-                                disabled={page >= totalPages}
-                                onClick={() => setPage(p => p + 1)}
-                                className="p-2 hover:bg-white dark:hover:bg-slate-900 rounded-xl disabled:opacity-30 transition-all shadow-sm group"
-                            >
-                                <FiChevronRight size={18} className="group-active:translate-x-1 transition-transform" />
-                            </button>
-                        </div>
-                    </div>
-                )}
+                <CompactPagination
+                    page={page}
+                    totalPages={totalPages}
+                    totalItems={filtered.length}
+                    perPage={PER_PAGE}
+                    onPageChange={setPage}
+                    itemLabel="pelanggan"
+                />
             </div>
 
-            {/* Add/Edit Modal */}
-            <Modal isOpen={showModal} onClose={handleCancel} title={
-                <div className="flex items-center gap-3 text-slate-800 dark:text-white uppercase tracking-tight font-black">
-                    <div className="p-2.5 bg-blue-100 dark:bg-blue-900/30 text-blue-600 rounded-xl">
-                        {editItem ? <FiEdit /> : <FiPlus />}
-                    </div>
-                    {editItem ? 'Edit Profil Pelanggan' : 'Member Baru'}
-                </div>
-            }>
-                <form onSubmit={handleSubmit(onSubmitForm)} className="space-y-6 py-4">
-                    <div className="space-y-2">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Nama Lengkap *</label>
+            <Modal
+                isOpen={showModal}
+                onClose={handleCancel}
+                title={editItem ? 'Edit Profil Pelanggan' : 'Tambah Pelanggan Baru'}
+                icon={editItem ? <FiEdit className="text-blue-600" /> : <FiPlus className="text-blue-600" />}
+            >
+                <form onSubmit={handleSubmit(onSubmitForm)} className="space-y-3.5">
+                    <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Nama Lengkap *</label>
                         <div className="relative">
-                            <FiUser className={`absolute left-4 top-1/2 -translate-y-1/2 ${errors.name ? 'text-rose-500' : 'text-slate-400'}`} />
+                            <FiUser size={14} className={`absolute left-3 top-1/2 -translate-y-1/2 ${errors.name ? 'text-rose-500' : 'text-slate-400'}`} />
                             <input
-                                className={`w-full pl-12 pr-4 py-4 bg-slate-50 dark:bg-slate-900 border ${errors.name ? 'border-rose-500 focus:ring-rose-500' : 'border-slate-200 dark:border-slate-800 focus:ring-blue-500'} rounded-2xl text-sm font-bold shadow-sm outline-none focus:ring-2 transition-all dark:text-white`}
+                                className={`w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-900 border ${errors.name ? 'border-rose-500' : 'border-slate-200 dark:border-slate-700'} rounded-lg text-xs font-semibold outline-none focus:border-blue-500 dark:text-white`}
                                 placeholder="Masukkan nama pelanggan..."
                                 {...register('name')}
                             />
                         </div>
-                        {errors.name && <p className="text-rose-500 text-[10px] font-bold ml-1">{errors.name.message}</p>}
+                        {errors.name && <p className="text-rose-500 text-[11px] font-semibold">{errors.name.message}</p>}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">No. WhatsApp / HP</label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                            <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">No. WhatsApp / HP</label>
                             <div className="relative">
-                                <FiPhone className={`absolute left-4 top-1/2 -translate-y-1/2 ${errors.phone ? 'text-rose-500' : 'text-slate-400'}`} />
+                                <FiPhone size={14} className={`absolute left-3 top-1/2 -translate-y-1/2 ${errors.phone ? 'text-rose-500' : 'text-slate-400'}`} />
                                 <input
-                                    className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 dark:bg-slate-900 border ${errors.phone ? 'border-rose-500 focus:ring-rose-500' : 'border-slate-200 dark:border-slate-800 focus:ring-blue-500'} rounded-2xl text-sm font-bold shadow-sm outline-none focus:ring-2 transition-all dark:text-white`}
+                                    className={`w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-900 border ${errors.phone ? 'border-rose-500' : 'border-slate-200 dark:border-slate-700'} rounded-lg text-xs font-semibold outline-none focus:border-blue-500 dark:text-white`}
                                     placeholder="08..."
                                     {...register('phone')}
                                 />
                             </div>
-                            {errors.phone && <p className="text-rose-500 text-[10px] font-bold ml-1">{errors.phone.message}</p>}
+                            {errors.phone && <p className="text-rose-500 text-[11px] font-semibold">{errors.phone.message}</p>}
                         </div>
-                        <div className="space-y-2">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Tipe Pelanggan</label>
+                        <div className="space-y-1">
+                            <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tipe Pelanggan</label>
                             <select
-                                className="w-full px-4 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-sm font-bold shadow-sm outline-none focus:ring-2 focus:ring-blue-500 transition-all dark:text-white appearance-none cursor-pointer"
+                                className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold outline-none focus:border-blue-500 dark:text-white cursor-pointer"
                                 {...register('type')}
                             >
                                 {Object.entries(TYPE_MAP).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                             </select>
-                            {errors.type && <p className="text-rose-500 text-[10px] font-bold ml-1">{errors.type.message}</p>}
+                            {errors.type && <p className="text-rose-500 text-[11px] font-semibold">{errors.type.message}</p>}
                         </div>
                     </div>
 
-                    <div className="space-y-2">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Alamat Domisili</label>
+                    <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Alamat Domisili</label>
                         <div className="relative">
-                            <FiMapPin className={`absolute left-4 top-1/2 -translate-y-1/2 ${errors.address ? 'text-rose-500' : 'text-slate-400'}`} />
+                            <FiMapPin size={14} className={`absolute left-3 top-1/2 -translate-y-1/2 ${errors.address ? 'text-rose-500' : 'text-slate-400'}`} />
                             <input
-                                className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 dark:bg-slate-900 border ${errors.address ? 'border-rose-500 focus:ring-rose-500' : 'border-slate-200 dark:border-slate-800 focus:ring-blue-500'} rounded-2xl text-sm font-bold shadow-sm outline-none focus:ring-2 transition-all dark:text-white`}
+                                className={`w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-900 border ${errors.address ? 'border-rose-500' : 'border-slate-200 dark:border-slate-700'} rounded-lg text-xs font-semibold outline-none focus:border-blue-500 dark:text-white`}
                                 placeholder="Jl. Raya Utama..."
                                 {...register('address')}
                             />
                         </div>
-                        {errors.address && <p className="text-rose-500 text-[10px] font-bold ml-1">{errors.address.message}</p>}
+                        {errors.address && <p className="text-rose-500 text-[11px] font-semibold">{errors.address.message}</p>}
                     </div>
 
-                    <div className="space-y-2">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Nama Perusahaan / Instansi (Opsional)</label>
+                    <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Perusahaan / Instansi (Opsional)</label>
                         <div className="relative">
-                            <FiBriefcase className={`absolute left-4 top-1/2 -translate-y-1/2 ${errors.company ? 'text-rose-500' : 'text-slate-400'}`} />
+                            <FiBriefcase size={14} className={`absolute left-3 top-1/2 -translate-y-1/2 ${errors.company ? 'text-rose-500' : 'text-slate-400'}`} />
                             <input
-                                className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 dark:bg-slate-900 border ${errors.company ? 'border-rose-500 focus:ring-rose-500' : 'border-slate-200 dark:border-slate-800 focus:ring-blue-500'} rounded-2xl text-sm font-bold shadow-sm outline-none focus:ring-2 transition-all dark:text-white`}
+                                className={`w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-900 border ${errors.company ? 'border-rose-500' : 'border-slate-200 dark:border-slate-700'} rounded-lg text-xs font-semibold outline-none focus:border-blue-500 dark:text-white`}
                                 placeholder="Instansi pemerintah/swasta..."
                                 {...register('company')}
                             />
                         </div>
-                        {errors.company && <p className="text-rose-500 text-[10px] font-bold ml-1">{errors.company.message}</p>}
+                        {errors.company && <p className="text-rose-500 text-[11px] font-semibold">{errors.company.message}</p>}
                     </div>
 
-                    <div className="pt-6 flex gap-3">
-                        <button type="button" className="flex-1 py-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-black rounded-2xl transition-all uppercase tracking-[0.15em] text-[10px]" onClick={handleCancel}>
+                    <div className="pt-3 flex gap-2 border-t border-slate-200 dark:border-slate-800">
+                        <button type="button" className="flex-1 h-9 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold rounded-lg text-xs" onClick={handleCancel}>
                             Batal
                         </button>
                         <button
                             type="submit"
                             disabled={!isValid}
-                            className="flex-[2] py-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-black rounded-2xl transition-all shadow-lg shadow-blue-100 dark:shadow-none flex items-center justify-center gap-3 uppercase tracking-[0.15em] text-[10px] group"
+                            className="flex-[2] h-9 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5"
                         >
-                            <FiSave className="group-hover:scale-110 transition-transform" /> Simpan Data
+                            <FiSave size={14} /> Simpan Data
                         </button>
                     </div>
                 </form>
             </Modal>
-
-
         </div>
     );
 }
-
-const CSS = ``;

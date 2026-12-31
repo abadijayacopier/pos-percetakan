@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import api from '../services/api';
-
-import { FiGlobe, FiPhone, FiMapPin, FiMail } from 'react-icons/fi';
+import { formatCurrency, formatDate } from '../utils';
+import LoadingState from '../components/ui/LoadingState';
+import { FiGlobe, FiPhone, FiMapPin } from 'react-icons/fi';
 
 export default function PrintInvoicePage({ onNavigate, pageState, spkId: propSpkId }) {
     const spkId = propSpkId || pageState?.spkId || null;
@@ -82,12 +83,6 @@ export default function PrintInvoicePage({ onNavigate, pageState, spkId: propSpk
         };
     }, []);
 
-    const formatCurrency = (v) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(v || 0);
-    const formatDate = (dateStr) => {
-        if (!dateStr) return '-';
-        return new Date(dateStr).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
-    };
-
     const storeName = settings.store_name || 'ABADI JAYA';
     const storeAddress = settings.store_address || 'Jl. Contoh No. 123, Kota';
     const storePhone = settings.store_phone || '021-12345678';
@@ -96,8 +91,9 @@ export default function PrintInvoicePage({ onNavigate, pageState, spkId: propSpk
     // Use fetched data or fallback to dummy values from mockup
     const invNumber = invoiceData ? `INV-${invoiceData.spk_number?.replace('SPK-', '') || spkId}` : 'INV-2024-0524';
     const customerName = invoiceData?.customer_company || invoiceData?.customer_name || 'Pelanggan Umum';
-    const dateNow = formatDate(new Date());
-    const deadline = formatDate(invoiceData?.deadline || '2024-05-31T00:00:00Z');
+    const deadline = formatDate(invoiceData?.deadline || '2024-05-31T00:00:00Z', 'long');
+
+    if (loading) return <LoadingState message="Memuat invoice..." />;
 
     // Items
     const items = [];

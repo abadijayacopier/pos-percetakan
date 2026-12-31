@@ -1,25 +1,59 @@
-# Rekayasa Ulang UI/UX Dasbor Berbasis Pro-Max
+# 📋 Master Plan: Clean Code & Web Design Guidelines Audit (POS Percetakan)
 
-## 1. Analisis Kesenjangan UI Saat Ini (Gap Analysis)
-Halaman Dasbor (`client/src/pages/DashboardPage.jsx`) saat ini menggunakan skema default bawaan template standar:
-- **Warna Utama:** Masih menggunakan standar `blue-600` Tailwind.
-- **Tipografi:** Mengandalkan *font* bawaan sistem (`Inter` / `sans-serif`) yang secara teknis kurang memberikan kesan presisi (*Data-Dense Dashboard*).
-- **Indikator Keberhasilan:** Tersebar dengan palet warna pelangi (`emerald`, `amber`, `rose`, `blue`) tanpa kohesi korporat POS.
-- Kontras gelap-terang sudah baik, tetapi belum mencapai level "Pro" sesuai standar Sistem Desain "Data-Dense POS".
+> **Status:** Menunggu Persetujuan Pengguna (Phase 1: Planning)  
+> **Orchestrator:** project-planner  
+> **Scope:** Full Application (Fokus Utama: Kasir POS REPOS Modern & Dashboard Admin AeroGlobe)
 
-## 2. Rencana Implementasi (Tahapan Edit)
-Untuk merombak Dasbor Utama (*Dashboard Bisnis*) sesuai standar internasional yang baru kita _generate_ (Sistem Desain *Cyan + Fira*), perbaikan akan difokuskan pada dua file utama:
+---
 
-### Eksekusi Tahap 1: Injeksi Sistem Global (`client/src/index.css`)
-- **[MODIFY]** Menambahkan `@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400..700&family=Fira+Sans:wght@300..700&display=swap');`
-- **[MODIFY]** Mengganti referensi variabel *font global* agar judul aplikasi dan angka-angka harga/stok menggunakan font presisi (`Fira Sans` untuk Body, `Fira Code` untuk angka/faktur/heading tabel).
+## 🎯 1. Ringkasan Tujuan
+Melakukan audit dan pembenahan menyeluruh pada aplikasi POS Percetakan & ATK berdasarkan:
+1. **Web Design Guidelines**: Memastikan kepatuhan UI/UX kelas enterprise (hierarki visual, kontras warna, responsivitas modal/tabel, eliminasi warna ungu/violet sesuai Purple Ban, fluid layout).
+2. **Clean Code Protocol**: Menghapus kode mati (dead code/unused imports), memecah komponen raksasa (seperti `IntegratedPos.jsx`), memastikan error handling yang aman dan konsisten.
+3. **Multi-Agent Verification**: Menjalankan lint runner, security scan, dan quality assurance otomatis.
 
-### Eksekusi Tahap 2: Merombak Halaman Dasbor (`client/src/pages/DashboardPage.jsx`)
-- **[MODIFY] Konversi Palet Warna:** Mengganti secara massal kelas `blue-600` menjadi asertif `cyan-600` (`#0891b2`) sebagai identitas utama aplikasi. Skema _Hover_ akan diperbarui menjadi `cyan-700` atau `cyan-500/10`.
-- **[MODIFY] Typografi Area Chart:** Mengganti warna *Stroke* grafik area omset (Recharts) dari warna biru standar menjadi *Gradient Cyan* atau *Emerald* yang menyatu dengan tema.
-- **[MODIFY] Kartu Tanda Bahaya & Aksi Sukses:** Menyelaraskan kartu peringatan "Stok Menipis" dengan pedoman UX untuk meningkatkan *Focus State* kasir/operator.
-- Menjamin kelestarian fitur responsif (*Mobile First*) dan interaksi saat mengeklik riwayat transaksi.
+---
 
-## 3. Hasil Akhir (Expected Outcome)
-- Tampilan depan Dasbor Bisnis akan langsung terasa seperti panel komando finansial & operasional kelas *Enterprise* berkat rasio kontras `Cyan` yang dingin dan profesional, serta angka-angka berfont *Fira Code* yang estetik.
-- Seluruh kode tetap menggunakan *Tailwind classes* jadi tidak memperberat kerja peramban (browser).
+## 👥 2. Matriks Agen Spesialis (Minimum 3 Agen)
+
+| # | Agen | Peran & Tanggung Jawab |
+|---|------|------------------------|
+| 1 | `frontend-specialist` | Audit Web Design Guidelines, kepatuhan styling Tailwind v4, perbaikan modal/overflow, standardisasi tombol & typography, refactoring komponen UI Kasir. |
+| 2 | `clean-code` / `backend-specialist` | Audit kode `IntegratedPos.jsx`, `DashboardPage.jsx`, pembersihan sisa-sisa kode offset printing, standardisasi API response & error handling. |
+| 3 | `test-engineer` | Menjalankan checklist audit otomatis (`lint_runner.py`, `security_scan.py`, pemeriksaan build produksi `client/dist`). |
+
+---
+
+## 🔍 3. Rencana Aksi Terinci (Phase 2 Roadmap)
+
+### A. Frontend & Web Design Guidelines (`frontend-specialist`)
+- [ ] **Audit Warna & Kontras (Purple Ban Compliance)**:
+  - Verifikasi tidak ada class `purple-*` atau `violet-*` di seluruh komponen baru.
+  - Standardisasi aksen: Emerald/Teal untuk kasir retail, Sapphire/Sky Blue untuk analitik enterprise dashboard, Amber untuk alert/piutang.
+- [ ] **Modal & Viewport Responsiveness**:
+  - Memastikan seluruh modal (`PaymentModal`, `PosCalculator`, `PosPendingModal`, `ReceiptModal`) memiliki `max-h-[90vh]` dan tidak pernah terpotong di layar laptop 1366x768 maupun monitor kasir kecil.
+- [ ] **Typography & Micro-interactions**:
+  - Konsistensi font tabular numbers untuk semua nominal mata uang (Rupiah).
+  - Peningkatan feedback visual pada shortcut keyboard (F1–F12).
+
+### B. Clean Code & Modular Refactoring (`clean-code` / `backend-specialist`)
+- [ ] **Pembersihan Dead Code**:
+  - Hapus import dan fungsi-fungsi konfigurasi lama yang sudah digantikan oleh kasir supermarket modern di `IntegratedPos.jsx`.
+  - Pastikan modul offset printing tidak lagi meninggalkan file yatim (orphan files) atau route yang tidak terpakai.
+- [ ] **Modularisasi Komponen**:
+  - Pisahkan modal pembayaran (`PaymentModal`) dari `IntegratedPos.jsx` menjadi komponen independen agar lebih mudah dirawat dan diuji.
+
+### C. Quality Assurance & Verifikasi (`test-engineer`)
+- [ ] Eksekusi verifikasi statis:
+  - `python .agent/skills/lint-and-validate/scripts/lint_runner.py .`
+  - `python .agent/skills/vulnerability-scanner/scripts/security_scan.py .`
+- [ ] Verifikasi build produksi Vite:
+  - Jalankan `cd client && npm run build` untuk memastikan output dist bersih dari build errors atau syntax warnings.
+
+---
+
+## 🛑 Konfirmasi Pengguna
+
+Apakah rencana kerja (**docs/PLAN.md**) di atas Anda setujui untuk langsung dieksekusi oleh tim agen spesialis?
+- **Ketik "Lanjut" / "Y"**: Untuk memulai eksekusi implementasi dan verifikasi otomatis.
+- **Ketik revisi**: Jika ada bagian spesifik yang ingin diubah terlebih dahulu.

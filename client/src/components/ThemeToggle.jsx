@@ -5,8 +5,8 @@ export default function ThemeToggle({ size = 14, className = "" }) {
     const { themeMode, setTheme } = useTheme();
 
     const themes = [
+        { id: 'dark', icon: FiMoon, title: 'Biru Kasir POS (Default)' },
         { id: 'light', icon: FiSun, title: 'Terang' },
-        { id: 'dark', icon: FiMoon, title: 'Gelap' },
         { id: 'system', icon: FiMonitor, title: 'Sistem' },
     ];
 

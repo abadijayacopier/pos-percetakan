@@ -1,198 +1,404 @@
 import { useState } from 'react';
+import axios from 'axios';
+import { motion as Motion, useReducedMotion } from 'framer-motion';
+import {
+    AlertCircle,
+    CheckCircle2,
+    Eye,
+    EyeOff,
+    Globe,
+    Lock,
+    Moon,
+    Printer,
+    Server,
+    ShieldCheck,
+    Store,
+    Sun,
+    User,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { FiPrinter, FiAlertCircle, FiLoader, FiLock, FiCpu } from 'react-icons/fi';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useTheme } from '../contexts/ThemeContext';
+import { resolveAssetUrl } from '../utils/assetUrl';
+import {
+    getServerOrigin,
+    isNativeCapacitor,
+    normalizeServerUrl,
+    setStoredServerUrl,
+} from '../utils/serverConfig';
+import Card from '../components/ui/Card';
+import Button from '../components/ui/Button';
+import StatusBadge from '../components/ui/StatusBadge';
+import FluidPill from '../components/ui/FluidPill';
 
 export default function LoginPage({ storeSettings, onNavigate, systemInfo }) {
     const { login } = useAuth();
+    const { activeTheme, toggleTheme } = useTheme();
+    const prefersReduced = useReducedMotion();
+
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
-    const [shopId, setShopId] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
+    const [shopId, setShopId] = useState(() => {
+        try {
+            return localStorage.getItem('last_shop_id') || '';
+        } catch {
+            return '';
+        }
+    });
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
-    const isSaaS = systemInfo?.isSaaS;
+    const isCapacitor = isNativeCapacitor();
+    const [serverUrlInput, setServerUrlInput] = useState(() => getServerOrigin());
+    const [showServerConfig, setShowServerConfig] = useState(() => isCapacitor && !getServerOrigin());
+    const [serverStatus, setServerStatus] = useState(null); // { ok: boolean, text: string }
+    const [testingServer, setTestingServer] = useState(false);
+
+    const isSaaS = Boolean(systemInfo?.isSaaS);
+    const logoUrl = resolveAssetUrl(storeSettings?.logo);
+    const storeName = storeSettings?.name || 'ABADI JAYA';
+    const [firstName, ...restName] = storeName.split(' ');
+
+    const handleSaveServerUrl = async () => {
+        const normalized = normalizeServerUrl(serverUrlInput);
+        if (!normalized) {
+            setStoredServerUrl('');
+            setServerUrlInput('');
+            setServerStatus({
+                ok: !isCapacitor,
+                text: isCapacitor
+                    ? 'URL Server wajib diisi pada aplikasi Android.'
+                    : 'Kembali ke mode server default (otomatis).',
+            });
+            return;
+        }
+
+        setTestingServer(true);
+        setServerStatus(null);
+        setStoredServerUrl(normalized);
+        setServerUrlInput(normalized);
+
+        try {
+            const res = await axios.get(`${normalized}/api/health/ping`, { timeout: 6000 });
+            if (res.status === 200) {
+                setServerStatus({ ok: true, text: `Terhubung ke ${normalized}` });
+                window.dispatchEvent(new CustomEvent('sync-branding'));
+            } else {
+                setServerStatus({ ok: false, text: `Server merespons status ${res.status}.` });
+            }
+        } catch {
+            setServerStatus({
+                ok: false,
+                text: `URL disimpan (${normalized}), tetapi server belum dapat dijangkau. Cek Wi-Fi/IP/HTTPS.`,
+            });
+        } finally {
+            setTestingServer(false);
+        }
+    };
 
     const handleLogin = async (e) => {
         e.preventDefault();
         setError('');
-        if (!username || !password) {
-            setError('Username dan password harus diisi!');
+        if (isCapacitor && !getServerOrigin()) {
+            setShowServerConfig(true);
+            setError('Atur dan simpan URL Server terlebih dahulu sebelum login.');
+            return;
+        }
+        if (!username.trim() || !password) {
+            setError('Username dan kata sandi harus diisi.');
+            return;
+        }
+        if (isSaaS && !shopId.trim()) {
+            setError('Identitas Toko (Shop ID) harus diisi untuk mode multi-toko.');
             return;
         }
         setLoading(true);
-
         try {
-            const result = await login(username, password, shopId);
-            if (!result.success) setError(result.message);
-        } catch (err) {
+            const result = await login(username.trim(), password, shopId.trim() || undefined);
+            if (!result.success) {
+                setError(result.message || 'Username atau kata sandi salah.');
+            }
+        } catch {
             setError('Terjadi kesalahan pada sistem. Silakan coba lagi.');
         } finally {
             setLoading(false);
         }
     };
 
+    const inputClass =
+        'w-full h-11 bg-[var(--coui-surface-muted)] border border-[var(--coui-border-rim)] rounded-[var(--coui-radius-sm)] pl-10 pr-3.5 text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 outline-none transition-colors';
+
     return (
-        <div className="relative min-h-screen w-full flex items-center justify-center bg-slate-50 dark:bg-slate-950 transition-colors duration-500 overflow-hidden font-display">
-            {/* Dynamic Background Elements */}
-            <div className="absolute inset-0 overflow-hidden pointer-events-none">
-                <motion.div
-                    className="absolute top-[-10%] left-[-10%] w-[60%] h-[60%] bg-blue-500/10 dark:bg-blue-600/20 rounded-full blur-[120px]"
-                    animate={{
-                        x: [0, 30, -20, 0],
-                        y: [0, -20, 30, 0],
-                        scale: [1, 1.05, 0.95, 1]
-                    }}
-                    transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
+        <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center p-4 sm:p-6 relative overflow-x-hidden">
+            {/* Ambient COUI17 Sapphire Halo */}
+            <div
+                aria-hidden="true"
+                className="pointer-events-none fixed inset-0 overflow-hidden"
+            >
+                <div className="absolute -top-32 -right-24 size-96 rounded-full bg-sky-500/12 blur-3xl" />
+                <div className="absolute -bottom-32 -left-24 size-96 rounded-full bg-blue-600/10 blur-3xl" />
+            </div>
+
+            {/* Top-right compact server & theme switcher */}
+            <div
+                style={{ top: 'max(env(safe-area-inset-top, 0px), 16px)' }}
+                className="fixed right-4 z-20 flex items-center gap-2"
+            >
+                <FluidPill
+                    size="sm"
+                    tone={getServerOrigin() ? 'emerald' : 'slate'}
+                    icon={<Server size={13} />}
+                    label="Server"
+                    onClick={() => setShowServerConfig((prev) => !prev)}
+                    ariaLabel="Pengaturan URL Server"
                 />
-                <motion.div
-                    className="absolute bottom-[-10%] right-[-10%] w-[60%] h-[60%] bg-indigo-500/5 dark:bg-indigo-600/10 rounded-full blur-[120px]"
-                    animate={{
-                        x: [0, -30, 20, 0],
-                        y: [0, 40, -30, 0],
-                        scale: [1, 1.1, 1, 1]
-                    }}
-                    transition={{ duration: 15, repeat: Infinity, ease: "linear" }}
+                <FluidPill
+                    size="sm"
+                    tone={activeTheme === 'dark' ? 'blue' : 'amber'}
+                    icon={activeTheme === 'dark' ? <Moon size={13} /> : <Sun size={13} />}
+                    label={activeTheme === 'dark' ? 'Gelap' : 'Terang'}
+                    onClick={toggleTheme}
+                    ariaLabel="Ganti Tema Tampilan"
                 />
             </div>
 
-            <motion.div
-                initial={{ opacity: 0, scale: 0.95, y: 15 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ duration: 1, ease: [0.16, 1, 0.3, 1] }}
-                className="relative z-10 w-full max-w-md px-6"
+            <Motion.div
+                initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+                animate={prefersReduced ? undefined : { opacity: 1, y: 0 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                className="w-full max-w-md space-y-5 relative z-10 my-10"
             >
-                <div className="bg-white/80 dark:bg-slate-900/40 backdrop-blur-2xl border border-slate-200 dark:border-slate-800/50 p-10 sm:p-14 rounded-[3rem] shadow-2xl dark:shadow-slate-950/50 overflow-hidden relative group">
-                    {/* Visual Accent */}
-                    <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-transparent via-blue-500/40 dark:via-blue-500/50 to-transparent"></div>
+                <Card
+                    variant="glass"
+                    noPadding
+                    className="rounded-[var(--coui-radius-lg)] shadow-[var(--coui-shadow-float)]"
+                >
+                    <div className="h-1 w-full bg-gradient-to-r from-[#0b4a8b] via-[#137fec] to-sky-400" />
+                    <div className="p-6 sm:p-8">
+                        <div className="flex flex-col items-center mb-6 text-center">
+                            <div className="size-16 p-2.5 rounded-[var(--coui-radius-md)] bg-[var(--coui-surface-elevated)] border border-[var(--coui-border-rim)] shadow-[var(--coui-shadow-glass)] text-[#0b63c7] dark:text-sky-400 mb-3.5 flex items-center justify-center overflow-hidden">
+                                {logoUrl ? (
+                                    <img
+                                        src={logoUrl}
+                                        className="max-w-full max-h-full object-contain rounded-lg"
+                                        alt="Logo Toko"
+                                    />
+                                ) : (
+                                    <Printer size={28} aria-hidden="true" />
+                                )}
+                            </div>
+                            <StatusBadge tone="blue" size="xs" dot className="mb-2">
+                                {isSaaS ? 'Multi-Tenant Cloud POS' : 'Portal Kasir & Operasional'}
+                            </StatusBadge>
+                            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight uppercase">
+                                {firstName}{' '}
+                                {restName.length > 0 && (
+                                    <span className="text-[#0b63c7] dark:text-sky-400">{restName.join(' ')}</span>
+                                )}
+                            </h1>
+                            <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-1">
+                                Sistem Manajemen Percetakan, ATK & Kasir
+                            </p>
+                        </div>
 
-                    <div className="flex flex-col items-center mb-12 text-center">
-                        <motion.div
-                            whileHover={{ scale: 1.05, rotate: 1 }}
-                            whileTap={{ scale: 0.95 }}
-                            animate={{ y: [0, -4, 0] }}
-                            transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
-                            className="p-3 bg-white dark:bg-slate-800 rounded-2xl text-blue-600 shadow-xl mb-6 flex items-center justify-center w-20 h-20 border border-slate-200 dark:border-slate-700"
-                        >
-                            {storeSettings?.logo ? (
-                                <img 
-                                    src={storeSettings.logo.startsWith('http') || storeSettings.logo.startsWith('data:') ? storeSettings.logo : `http://${window.location.hostname}:5001${storeSettings.logo.startsWith('/') ? '' : '/'}${storeSettings.logo}`} 
-                                    className="max-w-full max-h-full object-contain" 
-                                    alt="Logo" 
+                        {showServerConfig && (
+                            <div className="mb-4 p-3.5 rounded-[var(--coui-radius-sm)] bg-[var(--coui-surface-muted)] border border-[var(--coui-border-rim)] space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <label
+                                        htmlFor="login-server-url"
+                                        className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider"
+                                    >
+                                        <Server size={13} aria-hidden="true" />
+                                        URL Server Backend
+                                    </label>
+                                    {!isCapacitor && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowServerConfig(false)}
+                                            className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                                        >
+                                            Tutup
+                                        </button>
+                                    )}
+                                </div>
+                                <input
+                                    id="login-server-url"
+                                    type="url"
+                                    value={serverUrlInput}
+                                    onChange={(e) => setServerUrlInput(e.target.value)}
+                                    placeholder="https://pos.domain.com atau http://192.168.1.10:5001"
+                                    autoCapitalize="none"
+                                    autoCorrect="off"
+                                    spellCheck={false}
+                                    className="w-full h-11 bg-white/80 dark:bg-slate-900/70 border border-[var(--coui-border-rim)] rounded-[var(--coui-radius-sm)] px-3 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 outline-none"
                                 />
-                            ) : (
-                                <FiPrinter className="text-4xl" />
-                            )}
-                        </motion.div>
-                        <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tighter uppercase italic leading-tight">
-                            {storeSettings?.name ? (
-                                <>
-                                    {storeSettings.name.split(' ')[0]} <span className="text-blue-600 dark:text-blue-500">{storeSettings.name.split(' ').slice(1).join(' ')}</span>
-                                </>
-                            ) : (
-                                <>ABADI <span className="text-blue-600 dark:text-blue-500">JAYA</span></>
-                            )}
-                        </h1>
-                        <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.4em] mt-4 italic opacity-80">Premium Printing Solutions</p>
-                    </div>
-
-                    <AnimatePresence mode="wait">
-                        {error && (
-                            <motion.div
-                                initial={{ opacity: 0, height: 0, marginBottom: 0 }}
-                                animate={{ opacity: 1, height: 'auto', marginBottom: 24 }}
-                                exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-                                className="p-4 bg-rose-500/10 dark:bg-rose-500/10 border border-rose-500/20 rounded-2xl flex items-center gap-3 text-rose-600 dark:text-rose-400 text-xs font-bold overflow-hidden"
-                            >
-                                <FiAlertCircle size={18} className="shrink-0" />
-                                <span className="flex-1">{error}</span>
-                            </motion.div>
+                                <div className="flex items-center gap-2">
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        loading={testingServer}
+                                        onClick={handleSaveServerUrl}
+                                        className="flex-1"
+                                    >
+                                        {testingServer ? 'Menguji...' : 'Simpan & Tes Koneksi'}
+                                    </Button>
+                                </div>
+                                {serverStatus && (
+                                    <div
+                                        className={`flex items-start gap-1.5 text-[11px] font-semibold ${
+                                            serverStatus.ok
+                                                ? 'text-emerald-600 dark:text-emerald-400'
+                                                : 'text-amber-600 dark:text-amber-400'
+                                        }`}
+                                    >
+                                        {serverStatus.ok ? (
+                                            <CheckCircle2 size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+                                        ) : (
+                                            <AlertCircle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+                                        )}
+                                        <span>{serverStatus.text}</span>
+                                    </div>
+                                )}
+                            </div>
                         )}
-                    </AnimatePresence>
 
-                    <form onSubmit={handleLogin} className="space-y-7">
-                        {isSaaS && (
-                            <div className="space-y-2.5">
-                                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1.5 flex items-center gap-2">
-                                    <FiCpu size={12} className="text-blue-500" /> Identitas Toko (Shop ID)
+                        {error && (
+                            <div
+                                role="alert"
+                                className="mb-4 p-3 rounded-[var(--coui-radius-sm)] bg-rose-50/90 dark:bg-rose-950/60 border border-rose-300/80 dark:border-rose-500/35 flex items-center gap-2.5 text-rose-700 dark:text-rose-200 text-xs font-semibold"
+                            >
+                                <AlertCircle size={16} className="shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+                                <span>{error}</span>
+                            </div>
+                        )}
+
+                        <form onSubmit={handleLogin} className="space-y-4">
+                            {isSaaS && (
+                                <div>
+                                    <label
+                                        htmlFor="login-shop-id"
+                                        className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1.5"
+                                    >
+                                        Identitas Toko (Shop ID)
+                                    </label>
+                                    <div className="relative">
+                                        <Store
+                                            size={16}
+                                            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                                            aria-hidden="true"
+                                        />
+                                        <input
+                                            id="login-shop-id"
+                                            type="text"
+                                            value={shopId}
+                                            onChange={(e) => setShopId(e.target.value)}
+                                            placeholder="Contoh: abadi-jaya"
+                                            autoComplete="organization"
+                                            className={inputClass}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            <div>
+                                <label
+                                    htmlFor="login-username"
+                                    className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1.5"
+                                >
+                                    Username / ID Pengguna
                                 </label>
-                                <div className="relative group/input">
+                                <div className="relative">
+                                    <User
+                                        size={16}
+                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                                        aria-hidden="true"
+                                    />
                                     <input
+                                        id="login-username"
                                         type="text"
-                                        value={shopId}
-                                        onChange={e => setShopId(e.target.value)}
-                                        placeholder="Contoh: abadi-jaya"
-                                        className="w-full bg-slate-100/50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 rounded-[1.25rem] py-4.5 px-6 text-sm font-bold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-700 focus:ring-4 focus:ring-blue-500/5 dark:focus:ring-blue-500/10 focus:border-blue-500/50 dark:focus:border-blue-500 transition-all outline-none"
+                                        value={username}
+                                        onChange={(e) => setUsername(e.target.value)}
+                                        placeholder="Masukkan username"
+                                        autoComplete="username"
+                                        className={inputClass}
                                     />
                                 </div>
                             </div>
-                        )}
 
-                        <div className="space-y-2.5">
-                            <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1.5">Identitas Sistem</label>
-                            <div className="relative group/input">
-                                <input
-                                    type="text"
-                                    value={username}
-                                    onChange={e => setUsername(e.target.value)}
-                                    placeholder="Username / ID"
-                                    className="w-full bg-slate-100/50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 rounded-[1.25rem] py-4.5 px-6 text-sm font-bold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-700 focus:ring-4 focus:ring-blue-500/5 dark:focus:ring-blue-500/10 focus:border-blue-500/50 dark:focus:border-blue-500 transition-all outline-none"
-                                />
+                            <div>
+                                <label
+                                    htmlFor="login-password"
+                                    className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1.5"
+                                >
+                                    Kata Sandi
+                                </label>
+                                <div className="relative">
+                                    <Lock
+                                        size={16}
+                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                                        aria-hidden="true"
+                                    />
+                                    <input
+                                        id="login-password"
+                                        type={showPassword ? 'text' : 'password'}
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
+                                        placeholder="••••••••"
+                                        autoComplete="current-password"
+                                        className={`${inputClass} pr-11`}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword((prev) => !prev)}
+                                        aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors cursor-pointer"
+                                    >
+                                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                                    </button>
+                                </div>
                             </div>
-                        </div>
 
-                        <div className="space-y-2.5">
-                            <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.2em] ml-1.5">Kredensial Keamanan</label>
-                            <div className="relative group/input">
-                                <input
-                                    type="password"
-                                    value={password}
-                                    onChange={e => setPassword(e.target.value)}
-                                    placeholder="••••••••"
-                                    className="w-full bg-slate-100/50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 rounded-[1.25rem] py-4.5 px-6 text-sm font-bold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-700 focus:ring-4 focus:ring-blue-500/5 dark:focus:ring-blue-500/10 focus:border-blue-500/50 dark:focus:border-blue-500 transition-all outline-none"
-                                />
-                            </div>
-                        </div>
+                            <Button
+                                type="submit"
+                                variant="primary"
+                                size="lg"
+                                loading={loading}
+                                icon={<Lock size={15} />}
+                                className="w-full mt-2 uppercase tracking-wider text-xs font-bold"
+                            >
+                                {loading ? 'Memverifikasi...' : 'Masuk Sistem'}
+                            </Button>
+                        </form>
+                    </div>
+                </Card>
 
-                        <div className="flex justify-end pr-1">
-                            <button type="button" className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest hover:text-blue-500 dark:hover:text-blue-400 transition-colors">
-                                Lupa Akses?
-                            </button>
-                        </div>
-
-                        <motion.button
-                            type="submit"
-                            disabled={loading}
-                            whileHover={{ scale: 1.01 }}
-                            whileTap={{ scale: 0.98 }}
-                            className="w-full py-5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-800/50 text-white rounded-[1.25rem] font-bold uppercase tracking-[0.25em] text-xs shadow-2xl shadow-blue-500/20 transition-all flex items-center justify-center gap-3 group ring-offset-2 ring-blue-500 focus:ring-2"
+                <div className="flex flex-col items-center gap-2.5 text-center">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            icon={<Globe size={13} />}
+                            onClick={() => onNavigate?.('landing')}
                         >
-                            {loading ? (
-                                <FiLoader className="animate-spin" size={20} />
-                            ) : (
-                                <>
-                                    <FiLock size={18} className="group-hover:rotate-6 transition-transform" />
-                                    <span>Masuk Sistem</span>
-                                </>
-                            )}
-                        </motion.button>
-                    </form>
-                </div>
-
-                <div className="mt-12 text-center space-y-3">
-                    <p className="text-[9px] font-black text-slate-400 dark:text-slate-600 uppercase tracking-[0.4em] italic leading-relaxed">
-                        Licensed POS Software — Abadi Jaya System V4.2
+                            Beranda Toko
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            icon={<ShieldCheck size={13} />}
+                            onClick={() => onNavigate?.('superadmin-login')}
+                        >
+                            Master Portal
+                        </Button>
+                    </div>
+                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Abadi Jaya POS System • COUI17 Edition
                     </p>
-                    <button
-                        type="button"
-                        onClick={() => onNavigate('superadmin-login')}
-                        className="text-[9px] font-bold text-slate-500 hover:text-blue-500 uppercase tracking-widest transition-colors flex items-center justify-center gap-2 mx-auto"
-                    >
-                        <FiCpu size={12} /> Master Portal
-                    </button>
-                    <div className="h-0.5 w-6 bg-slate-200 dark:bg-slate-800 mx-auto rounded-full"></div>
                 </div>
-            </motion.div>
+            </Motion.div>
         </div>
     );
 }

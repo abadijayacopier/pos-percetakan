@@ -3,26 +3,31 @@ import api from '../services/api';
 import { formatRupiah, formatDateTime } from '../utils';
 import Swal from 'sweetalert2';
 import Modal from '../components/Modal';
+import PageHeader from '../components/ui/PageHeader';
+import StatStrip from '../components/ui/StatStrip';
+import DataToolbar from '../components/ui/DataToolbar';
+import CompactPagination from '../components/ui/CompactPagination';
+import ViewModeToggle from '../components/ui/ViewModeToggle';
 import { useAuth } from '../contexts/AuthContext';
 import {
-    FiCreditCard, FiSearch, FiCheckCircle, FiClock,
-    FiDollarSign, FiChevronLeft, FiChevronRight,
-    FiPrinter, FiAlertTriangle, FiInfo, FiTrendingUp,
-    FiEdit, FiTrash2, FiMessageCircle, FiPlus, FiFileText
+    FiCreditCard, FiCheckCircle, FiClock, FiDollarSign,
+    FiPrinter, FiAlertTriangle, FiTrendingUp,
+    FiEdit, FiTrash2, FiMessageCircle, FiPlus, FiFileText,
+    FiCalendar
 } from 'react-icons/fi';
-import { motion, AnimatePresence } from 'framer-motion';
 
 export default function CashierPaymentPage({ onNavigate }) {
     const { user } = useAuth();
     const [transactions, setTransactions] = useState([]);
     const [search, setSearch] = useState('');
     const [filterStatus, setFilterStatus] = useState('all');
+    const [viewMode, setViewMode] = useState('card');
     const [selectedTrx, setSelectedTrx] = useState(null);
     const [payMethod, setPayMethod] = useState('tunai');
     const [amountPaid, setAmountPaid] = useState('');
     const [page, setPage] = useState(1);
     const [waNumber, setWaNumber] = useState('');
-    const PER_PAGE = 10;
+    const PER_PAGE = 15;
 
     const [selectedEditTrx, setSelectedEditTrx] = useState(null);
     const [editForm, setEditForm] = useState({ customerName: '', paidAmount: '', paymentType: '', notes: '' });
@@ -61,7 +66,7 @@ export default function CashierPaymentPage({ onNavigate }) {
         });
     }, [transactions, search, filterStatus]);
 
-    const totalPages = Math.ceil(filtered.length / PER_PAGE);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
     const paginated = filtered.slice((page - 1) * PER_PAGE, page * PER_PAGE);
 
     const totalPaid = transactions.filter(t => t.status === 'paid').length;
@@ -106,8 +111,7 @@ export default function CashierPaymentPage({ onNavigate }) {
 
     const handleSendWhatsApp = async (trx) => {
         let number = trx.customer_wa || trx.customerWa || '';
-        
-        // Jika nomor tidak ada, minta input dari user
+
         if (!number) {
             const { value: typedNumber } = await Swal.fire({
                 title: 'Kirim WhatsApp',
@@ -124,11 +128,8 @@ export default function CashierPaymentPage({ onNavigate }) {
                 }
             });
 
-            if (typedNumber) {
-                number = typedNumber;
-            } else {
-                return;
-            }
+            if (typedNumber) number = typedNumber;
+            else return;
         }
 
         let formattedNumber = number.replace(/[^0-9]/g, '');
@@ -140,40 +141,21 @@ export default function CashierPaymentPage({ onNavigate }) {
 
         const storeName = 'Abadi Jaya POS';
         const messageText = `Halo *${trx.customerName || 'Pelanggan'}*,\n\nTerima kasih telah berbelanja di *${storeName}*.\n\nBerikut detail transaksi Anda:\n--------------------------\nNo. Invoice: *${trx.invoiceNo}*\nTotal Tagihan: *${formatRupiah(trx.total)}*\nSudah Dibayar: *${formatRupiah(trx.paidAmount)}*\nSisa: *${formatRupiah(Math.max(0, trx.total - trx.paidAmount))}*\n--------------------------\n\nTerimakasih!`;
-        
+
         try {
-            // Coba kirim via Gateway dulu
-            Swal.fire({
-                title: 'Mengirim...',
-                text: 'Sedang mengirim pesan via Gateway',
-                allowOutsideClick: false,
-                didOpen: () => { Swal.showLoading(); }
-            });
-
-            const res = await api.post('/wa-gateway/test', {
-                to: formattedNumber,
-                message: messageText
-            });
-
+            Swal.fire({ title: 'Mengirim...', text: 'Sedang mengirim pesan via Gateway', allowOutsideClick: false, didOpen: () => { Swal.showLoading(); } });
+            const res = await api.post('/wa-gateway/test', { to: formattedNumber, message: messageText });
             Swal.close();
 
             if (res.data.success) {
-                Swal.fire({
-                    icon: 'success',
-                    title: 'Berhasil!',
-                    text: 'Nota pelunasan terkirim otomatis.',
-                    timer: 2000,
-                    showConfirmButton: false
-                });
+                Swal.fire({ icon: 'success', title: 'Berhasil!', text: 'Nota pelunasan terkirim otomatis.', timer: 2000, showConfirmButton: false });
             } else {
                 throw new Error('Gateway response not success');
             }
         } catch (error) {
             console.warn('Gateway WA failed, falling back to manual link:', error);
             Swal.close();
-            // Fallback ke link manual
-            const encodedMessage = encodeURIComponent(messageText);
-            window.open(`https://wa.me/${formattedNumber}?text=${encodedMessage}`, '_blank');
+            window.open(`https://wa.me/${formattedNumber}?text=${encodeURIComponent(messageText)}`, '_blank');
         }
     };
 
@@ -222,12 +204,7 @@ export default function CashierPaymentPage({ onNavigate }) {
     const addEditItem = () => {
         setEditItems(prev => [...prev, {
             _key: `new-${Date.now()}-${Math.random()}`,
-            productId: null,
-            name: '',
-            qty: 1,
-            price: 0,
-            note: '',
-            discount: 0
+            productId: null, name: '', qty: 1, price: 0, note: '', discount: 0
         }]);
     };
 
@@ -249,12 +226,8 @@ export default function CashierPaymentPage({ onNavigate }) {
             await api.put(`/transactions/${selectedEditTrx.id}`, {
                 ...editForm,
                 items: editItems.map(i => ({
-                    productId: i.productId,
-                    name: i.name,
-                    qty: Number(i.qty) || 1,
-                    price: Number(i.price) || 0,
-                    note: i.note || '',
-                    discount: i.discount || 0
+                    productId: i.productId, name: i.name, qty: Number(i.qty) || 1,
+                    price: Number(i.price) || 0, note: i.note || '', discount: i.discount || 0
                 })),
                 subtotal: editSubtotal,
                 discount: editDiscount,
@@ -271,20 +244,16 @@ export default function CashierPaymentPage({ onNavigate }) {
 
     const handleDelete = async () => {
         if (!selectedDeleteTrx) return;
-
-        // Use the same logic as the main table: only block if status is officially 'paid'
-        // This allows cancelled settlements (which are now 'debt' but still have full paidAmount) to be deleted
         if (selectedDeleteTrx.status === 'paid') {
             Swal.fire({
                 icon: 'error',
                 title: 'Akses Ditolak',
                 text: 'Transaksi yang sudah LUNAS tidak dapat dihapus untuk menjaga integritas laporan keuangan.',
-                confirmButtonColor: '#3085d6'
+                confirmButtonColor: '#2563eb'
             });
             setSelectedDeleteTrx(null);
             return;
         }
-
         try {
             await api.delete(`/transactions/${selectedDeleteTrx.id}`);
             setSelectedDeleteTrx(null);
@@ -298,7 +267,7 @@ export default function CashierPaymentPage({ onNavigate }) {
     const handleCancelSettle = async (trx) => {
         const { isConfirmed } = await Swal.fire({
             title: 'Batalkan Pelunasan?',
-            text: `Invoice ${trx.invoiceNo} akan dikembalikan ke status BELUM LUNAS. Data nominal pembayaran tetap ada namun status berubah agar bisa diedit kembali.`,
+            text: `Invoice ${trx.invoiceNo} akan dikembalikan ke status BELUM LUNAS.`,
             icon: 'warning',
             showCancelButton: true,
             confirmButtonColor: '#e11d48',
@@ -310,13 +279,7 @@ export default function CashierPaymentPage({ onNavigate }) {
         if (isConfirmed) {
             try {
                 await api.put(`/transactions/${trx.id}/cancel-settlement`);
-                Swal.fire({
-                    icon: 'success',
-                    title: 'Berhasil',
-                    text: 'Status pelunasan berhasil dibatalkan!',
-                    timer: 2000,
-                    showConfirmButton: false
-                });
+                Swal.fire({ icon: 'success', title: 'Berhasil', text: 'Status pelunasan berhasil dibatalkan!', timer: 2000, showConfirmButton: false });
                 reload();
             } catch (e) {
                 console.error(e);
@@ -325,264 +288,249 @@ export default function CashierPaymentPage({ onNavigate }) {
         }
     };
 
-    const handleSearch = (v) => { setSearch(v); setPage(1); };
-    const handleFilter = (v) => { setFilterStatus(v); setPage(1); };
+    const isAdminOrOwner = user?.role === 'admin' || user?.role === 'pemilik';
+    const inputClass = 'w-full h-9 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none';
 
     return (
-        <div className="p-6 sm:p-8 bg-white dark:bg-slate-950 flex flex-col gap-8 font-display">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-                <div>
-                    <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tighter uppercase italic flex items-center gap-3">
-                        <span className="p-3 bg-blue-600 rounded-2xl text-white shadow-xl shadow-blue-500/20"><FiCreditCard /></span>
-                        Pelunasan Kasir
-                    </h1>
-                    <p className="text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest text-[10px] mt-2 ml-1 opacity-75">Proses pembayaran dan pelunasan transaksi</p>
-                </div>
-            </div>
+        <div className="p-3 sm:p-5 space-y-4 max-w-[1600px] mx-auto">
+            <PageHeader
+                icon={<FiCreditCard />}
+                title="Pelunasan Kasir"
+                subtitle="Proses pembayaran, pelunasan tagihan, dan manajemen transaksi"
+            />
 
-            {/* Stats Overview */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {[
-                    { label: 'Lunas', value: totalPaid, icon: FiCheckCircle, color: 'emerald' },
-                    { label: 'Belum Lunas', value: totalUnpaid, icon: FiClock, color: 'amber' },
-                    { label: 'Total Diterima', value: formatRupiah(totalRevenue), icon: FiTrendingUp, color: 'blue' }
-                ].map((s, i) => (
-                    <motion.div
-                        key={i}
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: i * 0.1 }}
-                        className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm flex items-center gap-6 group hover:shadow-xl transition-all"
-                    >
-                        <div className={`p-4 rounded-3xl bg-${s.color}-50 dark:bg-${s.color}-500/10 text-${s.color}-500 group-hover:scale-110 transition-transform`}>
-                            <s.icon size={26} />
-                        </div>
-                        <div>
-                            <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">{s.label}</p>
-                            <p className={`text-2xl font-black italic tracking-tighter text-${s.color}-600 dark:text-${s.color}-400`}>{s.value}</p>
-                        </div>
-                    </motion.div>
-                ))}
-            </div>
+            <StatStrip
+                columns={3}
+                items={[
+                    { label: 'Lunas', value: totalPaid, sub: 'Transaksi Selesai', icon: <FiCheckCircle />, tone: 'emerald' },
+                    { label: 'Belum Lunas', value: totalUnpaid, sub: 'Perlu Pelunasan', icon: <FiClock />, tone: 'amber' },
+                    { label: 'Total Diterima', value: formatRupiah(totalRevenue), sub: 'Akumulasi Terbayar', icon: <FiTrendingUp />, tone: 'blue' },
+                ]}
+            />
 
-            {/* Content Table Card */}
-            <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm overflow-auto flex flex-col min-h-0 md:min-h-[500px]">
-                {/* Filter Bar */}
-                <div className="p-6 border-b border-slate-50 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center gap-6 bg-slate-50/30 dark:bg-slate-800/20">
-                    <div className="relative flex-1 group">
-                        <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-500 transition-colors" />
-                        <input
-                            className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl py-3.5 pl-12 pr-4 text-sm font-bold text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
-                            placeholder="Cari nomor invoice atau nama pelanggan..."
-                            value={search}
-                            onChange={e => handleSearch(e.target.value)}
-                        />
-                    </div>
-                    <div className="flex bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 items-center">
-                        <span className="px-3 text-[9px] font-black text-slate-400 dark:text-slate-600 uppercase tracking-widest border-r border-slate-200 dark:border-slate-800 mr-1.5">v1.1.4</span>
-                        {[
-                            { key: 'all', label: 'Semua' },
-                            { key: 'belum', label: `Belum Lunas (${totalUnpaid})` },
-                            { key: 'lunas', label: `Lunas (${totalPaid})` },
-                        ].map(f => (
-                            <button
-                                key={f.key}
-                                onClick={() => handleFilter(f.key)}
-                                className={`px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${filterStatus === f.key
-                                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20'
-                                    : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
-                                    }`}
-                            >
-                                {f.label}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-
-                {/* Table */}
-                <div className="overflow-auto md:[&>table]:min-w-[800px] lg:[&>table]:min-w-[1000px]">
-                    {paginated.length === 0 ? (
-                        <div className="py-32 flex flex-col items-center justify-center text-slate-400 gap-4">
-                            <div className="p-8 bg-slate-50 dark:bg-slate-950 rounded-full">
-                                <FiCreditCard size={48} className="opacity-20" />
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="p-3.5 border-b border-slate-100 dark:border-slate-800">
+                    <DataToolbar
+                        search={search}
+                        onSearchChange={v => { setSearch(v); setPage(1); }}
+                        searchPlaceholder="Cari nomor invoice atau nama pelanggan..."
+                        rightSlot={
+                            <div className="flex items-center gap-2 overflow-x-auto">
+                                <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-lg">
+                                    {[
+                                        { key: 'all', label: 'Semua' },
+                                        { key: 'belum', label: `Belum Lunas (${totalUnpaid})` },
+                                        { key: 'lunas', label: `Lunas (${totalPaid})` },
+                                    ].map(f => (
+                                        <button
+                                            key={f.key}
+                                            onClick={() => { setFilterStatus(f.key); setPage(1); }}
+                                            className={`px-3 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${filterStatus === f.key ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}
+                                        >
+                                            {f.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
                             </div>
-                            <p className="text-xs font-black uppercase tracking-widest italic opacity-50">Tidak ada data transaksi ditemukan</p>
-                        </div>
-                    ) : (
-                        <table className="w-full text-left border-collapse">
-                            <thead>
-                                <tr className="bg-slate-50/50 dark:bg-slate-800/30 border-b border-slate-100 dark:border-slate-800">
-                                    <th className="px-6 py-5 text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">No. Invoice</th>
-                                    <th className="px-6 py-5 text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Pelanggan</th>
-                                    <th className="px-6 py-5 text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Total Tagihan</th>
-                                    <th className="px-6 py-5 text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Dibayar</th>
-                                    <th className="px-6 py-5 text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Sisa Settle</th>
-                                    <th className="px-6 py-5 text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Status</th>
-                                    <th className="px-6 py-5 text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest text-right">Aksi</th>
+                        }
+                    />
+                </div>
+
+                {paginated.length === 0 ? (
+                    <div className="py-12 text-center text-slate-400">
+                        <FiCreditCard size={30} className="mx-auto mb-2 opacity-30" />
+                        <p className="text-xs font-semibold uppercase tracking-wider">Tidak ada data transaksi ditemukan</p>
+                    </div>
+                ) : viewMode === 'card' ? (
+                    <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                        {paginated.map((t) => {
+                            const paid = t.paidAmount || 0;
+                            const remaining = t.total - paid;
+                            const isLunas = t.status === 'paid';
+                            return (
+                                <div key={t.id} className="bg-slate-50/50 dark:bg-slate-800/30 rounded-xl p-3.5 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3">
+                                    <div className="space-y-2.5">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div>
+                                                <span className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">{t.invoiceNo}</span>
+                                                <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5 tabular-nums">
+                                                    <FiCalendar size={11} /> {formatDateTime(t.date)}
+                                                </p>
+                                            </div>
+                                            {isLunas ? (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 rounded-full text-[11px] font-semibold">
+                                                    <FiCheckCircle size={11} /> Lunas
+                                                </span>
+                                            ) : (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 dark:bg-amber-900/20 text-amber-600 rounded-full text-[11px] font-semibold">
+                                                    <FiAlertTriangle size={11} /> Belum
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                                            {t.customerName || 'Pelanggan Umum'}
+                                        </div>
+
+                                        <div className="grid grid-cols-3 gap-2 py-2 border-y border-slate-200/70 dark:border-slate-700/70 text-center tabular-nums">
+                                            <div>
+                                                <span className="text-[10px] font-semibold text-slate-400 uppercase block">Total</span>
+                                                <span className="text-xs font-bold text-slate-900 dark:text-white">{formatRupiah(t.total)}</span>
+                                            </div>
+                                            <div>
+                                                <span className="text-[10px] font-semibold text-slate-400 uppercase block">Dibayar</span>
+                                                <span className="text-xs font-bold text-emerald-600">{formatRupiah(paid)}</span>
+                                            </div>
+                                            <div>
+                                                <span className="text-[10px] font-semibold text-slate-400 uppercase block">Sisa</span>
+                                                <span className={`text-xs font-bold ${remaining > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                                                    {remaining > 0 ? formatRupiah(remaining) : 'Nihil'}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1">
+                                            {isAdminOrOwner && (
+                                                <button onClick={() => openEdit(t)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-md" title="Edit">
+                                                    <FiEdit size={14} />
+                                                </button>
+                                            )}
+                                            <button onClick={() => handleSendWhatsApp(t)} className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded-md" title="Kirim WA">
+                                                <FiMessageCircle size={14} />
+                                            </button>
+                                            {isAdminOrOwner && (
+                                                <button
+                                                    onClick={() => isLunas
+                                                        ? Swal.fire({ icon: 'warning', title: 'Transaksi Terkunci', text: 'Transaksi yang sudah LUNAS tidak dapat dihapus.', confirmButtonColor: '#2563eb' })
+                                                        : setSelectedDeleteTrx(t)}
+                                                    className={`p-1.5 rounded-md ${isLunas ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20'}`}
+                                                    title={isLunas ? 'Terkunci' : 'Hapus'}
+                                                >
+                                                    <FiTrash2 size={14} />
+                                                </button>
+                                            )}
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            {!isLunas && (
+                                                <button onClick={() => openSettle(t)} className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-semibold flex items-center gap-1">
+                                                    <FiDollarSign size={12} /> Lunasi
+                                                </button>
+                                            )}
+                                            {isLunas && isAdminOrOwner && (
+                                                <button onClick={() => handleCancelSettle(t)} className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-xs font-semibold flex items-center gap-1">
+                                                    <FiAlertTriangle size={12} /> Batal
+                                                </button>
+                                            )}
+                                            <button onClick={() => handlePrintReceipt(t)} className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-md text-xs font-semibold flex items-center gap-1 border border-slate-200 dark:border-slate-700">
+                                                <FiPrinter size={12} /> Struk
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse md:min-w-[820px]">
+                            <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
+                                <tr>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">No. Invoice</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Pelanggan</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right">Total</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right">Dibayar</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right">Sisa</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Status</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right">Aksi</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                                 {paginated.map((t) => {
                                     const paid = t.paidAmount || 0;
                                     const remaining = t.total - paid;
                                     const isLunas = t.status === 'paid';
                                     return (
-                                        <motion.tr
-                                            initial={{ opacity: 0 }}
-                                            animate={{ opacity: 1 }}
-                                            key={t.id}
-                                            className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors group"
-                                        >
-                                            <td className="px-6 py-5">
-                                                <span className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-tighter italic block">{t.invoiceNo}</span>
-                                                <span className="text-[9px] font-bold text-slate-400 uppercase mt-1 block">{formatDateTime(t.date)}</span>
+                                        <tr key={t.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors">
+                                            <td className="py-2.5 px-3">
+                                                <span className="font-bold text-slate-900 dark:text-white tabular-nums block">{t.invoiceNo}</span>
+                                                <span className="text-[11px] text-slate-400 tabular-nums">{formatDateTime(t.date)}</span>
                                             </td>
-                                            <td className="px-6 py-5">
-                                                <div className="flex items-center gap-3">
-                                                    <div className="size-8 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-black text-slate-500 text-[10px]">
-                                                        {t.customerName?.charAt(0) || 'U'}
-                                                    </div>
-                                                    <span className="text-sm font-black text-slate-900 dark:text-white uppercase italic tracking-tight">{t.customerName || 'Pelanggan Umum'}</span>
-                                                </div>
+                                            <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-100">
+                                                {t.customerName || 'Pelanggan Umum'}
                                             </td>
-                                            <td className="px-6 py-5">
-                                                <span className="text-sm font-black text-slate-900 dark:text-white italic tracking-tighter">{formatRupiah(t.total)}</span>
+                                            <td className="py-2.5 px-3 text-right font-bold tabular-nums">{formatRupiah(t.total)}</td>
+                                            <td className="py-2.5 px-3 text-right font-bold text-emerald-600 tabular-nums">{formatRupiah(paid)}</td>
+                                            <td className={`py-2.5 px-3 text-right font-bold tabular-nums ${remaining > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                                                {remaining > 0 ? formatRupiah(remaining) : 'Nihil'}
                                             </td>
-                                            <td className="px-6 py-5">
-                                                <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 italic tracking-tighter">{formatRupiah(paid)}</span>
-                                            </td>
-                                            <td className="px-6 py-5">
-                                                <span className={`text-sm font-black italic tracking-tighter ${remaining > 0 ? 'text-rose-500' : 'text-slate-400'}`}>
-                                                    {remaining > 0 ? formatRupiah(remaining) : 'Nihil'}
-                                                </span>
-                                            </td>
-                                            <td className="px-6 py-5">
+                                            <td className="py-2.5 px-3">
                                                 {isLunas ? (
-                                                    <span className="inline-flex items-center gap-2 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-xl text-[10px] font-black uppercase tracking-widest border border-emerald-100 dark:border-emerald-500/20">
-                                                        <FiCheckCircle size={12} /> Lunas
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 rounded-full text-[11px] font-semibold">
+                                                        <FiCheckCircle size={11} /> Lunas
                                                     </span>
                                                 ) : (
-                                                    <span className="inline-flex items-center gap-2 px-3 py-1.5 bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-xl text-[10px] font-black uppercase tracking-widest border border-amber-100 dark:border-amber-500/20">
-                                                        <FiAlertTriangle size={12} /> Belum
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 dark:bg-amber-900/20 text-amber-600 rounded-full text-[11px] font-semibold">
+                                                        <FiAlertTriangle size={11} /> Belum
                                                     </span>
                                                 )}
                                             </td>
-                                            <td className="px-6 py-5 text-right">
-                                                <div className="flex items-center justify-end gap-2">
-                                                    {(user?.role === 'admin' || user?.role === 'pemilik') && (
-                                                        <button
-                                                            onClick={() => openEdit(t)}
-                                                            className="p-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 rounded-xl transition-all"
-                                                            title="Edit Transaksi"
-                                                        >
-                                                            <FiEdit size={16} />
+                                            <td className="py-2.5 px-3 text-right">
+                                                <div className="inline-flex items-center justify-end gap-1">
+                                                    {isAdminOrOwner && (
+                                                        <button onClick={() => openEdit(t)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-md" title="Edit">
+                                                            <FiEdit size={14} />
                                                         </button>
                                                     )}
-
                                                     {!isLunas && (
-                                                        <button
-                                                            onClick={() => openSettle(t)}
-                                                            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[1.2rem] text-[10px] font-black uppercase tracking-widest shadow-lg shadow-emerald-500/20 transition-all active:scale-95 flex items-center justify-center gap-2 shrink-0"
-                                                        >
-                                                            <FiDollarSign /> Lunasi
+                                                        <button onClick={() => openSettle(t)} className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-semibold inline-flex items-center gap-1">
+                                                            <FiDollarSign size={12} /> Lunasi
                                                         </button>
                                                     )}
-
-                                                    {isLunas && (user?.role === 'admin' || user?.role === 'pemilik') && (
-                                                        <button
-                                                            onClick={() => handleCancelSettle(t)}
-                                                            className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-[1.2rem] text-[10px] font-black uppercase tracking-widest shadow-lg shadow-rose-500/20 transition-all active:scale-95 flex items-center justify-center gap-2 shrink-0"
-                                                            title="Batalkan Status Lunas"
-                                                        >
-                                                            <FiAlertTriangle /> Batal
+                                                    {isLunas && isAdminOrOwner && (
+                                                        <button onClick={() => handleCancelSettle(t)} className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-xs font-semibold inline-flex items-center gap-1">
+                                                            <FiAlertTriangle size={12} /> Batal
                                                         </button>
                                                     )}
-
-                                                    <button
-                                                        onClick={() => handlePrintReceipt(t)}
-                                                        className="px-4 py-2.5 bg-slate-900 hover:bg-black text-white rounded-[1.2rem] text-[10px] font-black uppercase tracking-widest shadow-lg shadow-slate-900/20 transition-all active:scale-95 flex items-center justify-center gap-2 shrink-0"
-                                                    >
-                                                        <FiPrinter /> Struk
+                                                    <button onClick={() => handlePrintReceipt(t)} className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-md text-xs font-semibold inline-flex items-center gap-1 border border-slate-200 dark:border-slate-700">
+                                                        <FiPrinter size={12} /> Struk
                                                     </button>
-
-                                                    <button
-                                                        onClick={() => handleSendWhatsApp(t)}
-                                                        className="p-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 text-emerald-600 rounded-xl transition-all"
-                                                        title="Kirim WA"
-                                                    >
-                                                        <FiMessageCircle size={16} />
+                                                    <button onClick={() => handleSendWhatsApp(t)} className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded-md" title="Kirim WA">
+                                                        <FiMessageCircle size={14} />
                                                     </button>
-
-                                                    {(user?.role === 'admin' || user?.role === 'pemilik') && (
+                                                    {isAdminOrOwner && (
                                                         <button
-                                                            onClick={() => {
-                                                                if (isLunas) {
-                                                                    Swal.fire({
-                                                                        icon: 'warning',
-                                                                        title: 'Transaksi Terkunci',
-                                                                        text: 'Status transaksi ini sudah LUNAS. Data yang sudah lunas terproteksi dan tidak dapat dihapus.',
-                                                                        confirmButtonColor: '#2563eb'
-                                                                    });
-                                                                } else {
-                                                                    setSelectedDeleteTrx(t);
-                                                                }
-                                                            }}
-                                                            className={`p-2.5 rounded-xl transition-all ${isLunas 
-                                                                ? 'bg-slate-100 text-slate-300 cursor-not-allowed opacity-50' 
-                                                                : 'bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 text-rose-600'}`}
-                                                            title={isLunas ? 'Transaksi Lunas Terkunci' : 'Hapus Transaksi'}
+                                                            onClick={() => isLunas
+                                                                ? Swal.fire({ icon: 'warning', title: 'Transaksi Terkunci', text: 'Transaksi yang sudah LUNAS tidak dapat dihapus.', confirmButtonColor: '#2563eb' })
+                                                                : setSelectedDeleteTrx(t)}
+                                                            className={`p-1.5 rounded-md ${isLunas ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20'}`}
+                                                            title={isLunas ? 'Terkunci' : 'Hapus'}
                                                         >
-                                                            <FiTrash2 size={16} />
+                                                            <FiTrash2 size={14} />
                                                         </button>
                                                     )}
                                                 </div>
                                             </td>
-                                        </motion.tr>
-                                    )
+                                        </tr>
+                                    );
                                 })}
                             </tbody>
                         </table>
-                    )}
-                </div>
+                    </div>
+                )}
 
-                {/* Pagination */}
-                {filtered.length > PER_PAGE && (
-                    <div className="p-6 border-t border-slate-50 dark:border-slate-800 flex items-center justify-between bg-slate-50/20">
-                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest italic">
-                            Showing <span className="text-slate-900 dark:text-white">{(page - 1) * PER_PAGE + 1}–{Math.min(page * PER_PAGE, filtered.length)}</span> of {filtered.length} entries
-                        </span>
-                        <div className="flex items-center gap-2">
-                            <button
-                                disabled={page <= 1}
-                                onClick={() => setPage(p => p - 1)}
-                                className="size-10 flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-400 disabled:opacity-40 hover:border-blue-500 hover:text-blue-500 transition-all"
-                            >
-                                <FiChevronLeft size={20} />
-                            </button>
-                            {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
-                                const p = i + 1; // Simplify pagination logic for display
-                                return (
-                                    <button
-                                        key={p}
-                                        onClick={() => setPage(p)}
-                                        className={`size-10 flex items-center justify-center rounded-xl text-[10px] font-black transition-all ${page === p
-                                            ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20'
-                                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-500 hover:border-slate-300 dark:hover:border-slate-700'
-                                            }`}
-                                    >
-                                        {p}
-                                    </button>
-                                );
-                            })}
-                            <button
-                                disabled={page >= totalPages}
-                                onClick={() => setPage(p => p + 1)}
-                                className="size-10 flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-400 disabled:opacity-40 hover:border-blue-500 hover:text-blue-500 transition-all"
-                            >
-                                <FiChevronRight size={20} />
-                            </button>
-                        </div>
+                {filtered.length > 0 && (
+                    <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-slate-800">
+                        <CompactPagination
+                            page={page}
+                            totalPages={totalPages}
+                            totalItems={filtered.length}
+                            perPage={PER_PAGE}
+                            onPageChange={setPage}
+                            itemLabel="transaksi"
+                        />
                     </div>
                 )}
             </div>
@@ -591,91 +539,65 @@ export default function CashierPaymentPage({ onNavigate }) {
             <Modal
                 isOpen={!!selectedTrx}
                 onClose={() => setSelectedTrx(null)}
-                title="Authorize Pelunasan"
+                title="Proses Pelunasan"
+                icon={<FiDollarSign className="text-emerald-600" />}
                 footer={
-                    <div className="flex gap-4 w-full">
-                        <button
-                            onClick={() => setSelectedTrx(null)}
-                            className="flex-1 px-6 py-4 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all"
-                        >
+                    <div className="flex gap-2.5 w-full">
+                        <button onClick={() => setSelectedTrx(null)} className="flex-1 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300">
                             Batal
                         </button>
-                        <button
-                            onClick={handleSettle}
-                            className="flex-1 px-6 py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl shadow-emerald-500/20 transition-all flex items-center justify-center gap-3"
-                        >
-                            <FiCheckCircle size={16} /> Konfirmasi
+                        <button onClick={handleSettle} className="flex-[1.5] py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5">
+                            <FiCheckCircle size={14} /> Konfirmasi Pelunasan
                         </button>
                     </div>
                 }
             >
                 {selectedTrx && (
-                    <div className="flex flex-col gap-8 py-2 font-display">
-                        <div className="p-6 bg-slate-100 dark:bg-slate-950 rounded-[2rem] border border-slate-200 dark:border-slate-800 space-y-4">
-                            {[
-                                { label: 'Nomor Invoice', val: selectedTrx.invoiceNo, color: 'text-slate-900 dark:text-white' },
-                                { label: 'Nama Pelanggan', val: selectedTrx.customerName || 'Pelanggan Umum', color: 'text-slate-900 dark:text-white' },
-                                { label: 'Total Tagihan', val: formatRupiah(selectedTrx.total), color: 'text-slate-900 dark:text-white' },
-                                { label: 'Sudah Dibayar', val: formatRupiah(selectedTrx.paidAmount || 0), color: 'text-emerald-500' },
-                                { label: 'Sisa Tagihan', val: formatRupiah(selectedTrx.total - (selectedTrx.paidAmount || 0)), color: 'text-rose-500', bold: true },
-                            ].map((row, i) => (
-                                <div key={i} className="flex justify-between items-center text-[11px]">
-                                    <span className="font-black uppercase tracking-widest text-slate-400">{row.label}</span>
-                                    <span className={`font-black uppercase italic tracking-tighter ${row.color} ${row.bold ? 'text-lg' : ''}`}>{row.val}</span>
-                                </div>
-                            ))}
+                    <div className="space-y-3.5">
+                        <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5 text-xs tabular-nums">
+                            <div className="flex justify-between"><span className="text-slate-500">Nomor Invoice</span><span className="font-bold text-slate-900 dark:text-white">{selectedTrx.invoiceNo}</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Pelanggan</span><span className="font-bold text-slate-900 dark:text-white">{selectedTrx.customerName || 'Umum'}</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Total Tagihan</span><span className="font-bold">{formatRupiah(selectedTrx.total)}</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Sudah Dibayar</span><span className="font-bold text-emerald-600">{formatRupiah(selectedTrx.paidAmount || 0)}</span></div>
+                            <hr className="border-slate-200 dark:border-slate-700" />
+                            <div className="flex justify-between text-sm"><span className="font-bold text-rose-600">Sisa Tagihan</span><span className="font-extrabold text-rose-600">{formatRupiah(selectedTrx.total - (selectedTrx.paidAmount || 0))}</span></div>
                         </div>
 
-                        <div className="flex flex-col gap-3">
-                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Jumlah Pembayaran (Rp)</label>
-                            <div className="relative group">
-                                <div className="absolute left-6 top-1/2 -translate-y-1/2 text-blue-400 font-black text-xl pointer-events-none group-focus-within:text-blue-600 transition-colors">Rp</div>
-                                <input
-                                    className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-slate-200 dark:border-slate-800 rounded-2xl py-5 pl-16 pr-6 text-xl font-black italic tracking-tighter text-blue-600 focus:ring-8 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
-                                    type="text"
-                                    autoFocus
-                                    value={amountPaid !== '' ? Number(amountPaid).toLocaleString('id-ID') : ''}
-                                    onChange={e => {
-                                        const val = e.target.value.replace(/[^0-9]/g, '');
-                                        setAmountPaid(val);
-                                    }}
-                                />
-                            </div>
+                        <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Jumlah Pembayaran (Rp)</label>
+                            <input
+                                className="w-full h-10 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-base font-extrabold text-blue-600 tabular-nums focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                                type="text"
+                                autoFocus
+                                value={amountPaid !== '' ? Number(amountPaid).toLocaleString('id-ID') : ''}
+                                onChange={e => setAmountPaid(e.target.value.replace(/[^0-9]/g, ''))}
+                            />
                         </div>
 
-                        <div className="flex flex-col gap-3">
-                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Nomor WhatsApp Nota (Opsional)</label>
-                            <div className="flex gap-3">
-                                <input
-                                    className="flex-1 bg-slate-50 dark:bg-slate-950 border-2 border-slate-200 dark:border-slate-800 rounded-2xl py-4 px-6 text-lg font-bold tracking-tight text-emerald-600 focus:ring-8 focus:ring-emerald-500/10 focus:border-emerald-500 outline-none transition-all placeholder:text-slate-300"
-                                    type="text"
-                                    placeholder="Contoh: 08123456789"
-                                    value={waNumber}
-                                    onChange={e => setWaNumber(e.target.value)}
-                                />
-                                <button
-                                    onClick={() => handleSendWhatsApp(selectedTrx)}
-                                    className="px-6 bg-emerald-500 text-white rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-500/20 active:scale-95 transition-all hover:brightness-110"
-                                    title="Kirim Konfirmasi WA"
-                                >
-                                    <FiMessageCircle size={20} />
+                        <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Nomor WhatsApp Nota (Opsional)</label>
+                            <div className="flex gap-2">
+                                <input className={inputClass} type="text" placeholder="08123456789" value={waNumber} onChange={e => setWaNumber(e.target.value)} />
+                                <button onClick={() => handleSendWhatsApp(selectedTrx)} className="px-3 bg-emerald-600 text-white rounded-lg flex items-center justify-center hover:bg-emerald-700" title="Kirim WA">
+                                    <FiMessageCircle size={15} />
                                 </button>
                             </div>
                         </div>
 
-                        <div className="flex flex-col gap-3">
-                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Keterangan Pelunasan</label>
+                        <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Keterangan Pelunasan</label>
                             <textarea
-                                className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-slate-200 dark:border-slate-800 rounded-2xl py-4 px-6 text-sm font-bold tracking-tight text-slate-700 dark:text-slate-200 focus:ring-8 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300 min-h-[80px] resize-none"
+                                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-blue-500 resize-none"
+                                rows={2}
                                 placeholder="Tambahkan catatan pelunasan..."
                                 value={settleNotes}
                                 onChange={e => setSettleNotes(e.target.value)}
                             />
                         </div>
 
-                        <div className="flex flex-col gap-3">
-                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Metode Pembayaran</label>
-                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Metode Pembayaran</label>
+                            <div className="grid grid-cols-4 gap-2">
                                 {[
                                     { key: 'tunai', label: 'Tunai', icon: FiDollarSign },
                                     { key: 'qris', label: 'QRIS', icon: FiCreditCard },
@@ -684,16 +606,15 @@ export default function CashierPaymentPage({ onNavigate }) {
                                 ].map(m => (
                                     <button
                                         key={m.key}
+                                        type="button"
                                         onClick={() => setPayMethod(m.key)}
-                                        className={`flex flex-col items-center gap-3 p-4 rounded-[1.5rem] border-2 transition-all group ${payMethod === m.key
-                                            ? (m.key === 'cicilan' ? 'bg-emerald-500 border-emerald-500 text-white shadow-xl shadow-emerald-500/20' : 'bg-blue-600 border-blue-600 text-white shadow-xl shadow-blue-500/20')
-                                            : 'bg-white dark:bg-slate-950 border-slate-100 dark:border-slate-800 text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
+                                        className={`flex flex-col items-center gap-1 py-2 rounded-lg border text-[11px] font-semibold transition-colors ${payMethod === m.key
+                                            ? 'bg-blue-600 border-blue-600 text-white'
+                                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                                             }`}
                                     >
-                                        <div className={`p-2 rounded-xl group-hover:scale-110 transition-transform ${payMethod === m.key ? 'bg-white/20' : 'bg-slate-100 dark:bg-slate-800'}`}>
-                                            <m.icon size={18} />
-                                        </div>
-                                        <span className="text-[9px] font-black uppercase tracking-widest">{m.label}</span>
+                                        <m.icon size={14} />
+                                        <span>{m.label}</span>
                                     </button>
                                 ))}
                             </div>
@@ -707,42 +628,27 @@ export default function CashierPaymentPage({ onNavigate }) {
                 isOpen={!!selectedEditTrx}
                 onClose={() => setSelectedEditTrx(null)}
                 title="Edit Transaksi"
+                size="size-lg"
                 footer={
-                    <div className="flex gap-4 w-full">
-                        <button
-                            onClick={() => setSelectedEditTrx(null)}
-                            className="flex-1 px-6 py-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all"
-                        >
+                    <div className="flex gap-2.5 w-full">
+                        <button onClick={() => setSelectedEditTrx(null)} className="flex-1 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300">
                             Batal
                         </button>
-                        <button
-                            onClick={handleEdit}
-                            className="flex-1 px-6 py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl shadow-blue-500/20 transition-all flex items-center justify-center gap-3"
-                        >
-                            <FiCheckCircle size={16} /> Simpan
+                        <button onClick={handleEdit} className="flex-[1.5] py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5">
+                            <FiCheckCircle size={14} /> Simpan Perubahan
                         </button>
                     </div>
                 }
             >
-                <div className="space-y-5 max-h-[70vh] overflow-y-auto pr-1">
-                    {/* Customer & Notes */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-3.5 max-h-[68vh] overflow-y-auto pr-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 block">Nama Pelanggan</label>
-                            <input
-                                type="text"
-                                value={editForm.customerName}
-                                onChange={(e) => setEditForm(prev => ({ ...prev, customerName: e.target.value }))}
-                                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 font-bold text-sm"
-                            />
+                            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Nama Pelanggan</label>
+                            <input type="text" value={editForm.customerName} onChange={(e) => setEditForm(prev => ({ ...prev, customerName: e.target.value }))} className={inputClass} />
                         </div>
                         <div>
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 block">Metode Pembayaran</label>
-                            <select
-                                value={editForm.paymentType}
-                                onChange={(e) => setEditForm(prev => ({ ...prev, paymentType: e.target.value }))}
-                                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 appearance-none font-bold text-sm"
-                            >
+                            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Metode Pembayaran</label>
+                            <select value={editForm.paymentType} onChange={(e) => setEditForm(prev => ({ ...prev, paymentType: e.target.value }))} className={inputClass}>
                                 <option value="tunai">Tunai</option>
                                 <option value="transfer">Transfer Bank</option>
                                 <option value="qris">QRIS</option>
@@ -751,138 +657,91 @@ export default function CashierPaymentPage({ onNavigate }) {
                         </div>
                     </div>
                     <div>
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 block">Catatan Transaksi</label>
+                        <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Catatan Transaksi</label>
                         <textarea
                             value={editForm.notes}
                             onChange={(e) => setEditForm(prev => ({ ...prev, notes: e.target.value }))}
-                            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 min-h-[60px] resize-none text-sm font-bold"
+                            className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none resize-none"
+                            rows={2}
                             placeholder="Catatan umum transaksi..."
                         />
                     </div>
 
-                    {/* Items Editor */}
-                    <div className="border-t border-slate-100 dark:border-slate-800 pt-5">
-                        <div className="flex items-center justify-between mb-4">
-                            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                                <FiFileText size={14} /> Daftar Barang ({editItems.length})
+                    <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
+                        <div className="flex items-center justify-between mb-2">
+                            <h4 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                                <FiFileText size={13} /> Daftar Item ({editItems.length})
                             </h4>
-                            <button
-                                onClick={addEditItem}
-                                className="flex items-center gap-2 px-4 py-2 bg-blue-50 dark:bg-blue-500/10 text-blue-600 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-blue-100 dark:hover:bg-blue-500/20 transition-all"
-                            >
-                                <FiPlus size={14} /> Tambah
+                            <button onClick={addEditItem} className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-50 dark:bg-blue-900/20 text-blue-600 rounded-md text-xs font-semibold hover:bg-blue-100">
+                                <FiPlus size={12} /> Tambah
                             </button>
                         </div>
-
-                        <div className="space-y-3">
+                        <div className="space-y-2">
                             {editItems.map((item, idx) => (
-                                <div key={item._key} className="bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 rounded-2xl p-4 space-y-3 group relative">
-                                    <button
-                                        onClick={() => removeEditItem(item._key)}
-                                        className="absolute top-3 right-3 p-1.5 text-slate-300 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-all opacity-60 group-hover:opacity-100"
-                                        title="Hapus item"
-                                    >
-                                        <FiTrash2 size={14} />
+                                <div key={item._key} className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 space-y-2 relative">
+                                    <button onClick={() => removeEditItem(item._key)} className="absolute top-2 right-2 p-1 text-slate-400 hover:text-rose-600" title="Hapus item">
+                                        <FiTrash2 size={13} />
                                     </button>
-                                    <div className="flex items-start gap-3 pr-8">
-                                        <span className="text-[10px] font-black text-slate-300 mt-3 w-5 text-center">{idx + 1}</span>
-                                        <div className="flex-1 space-y-2">
+                                    <div className="flex items-center gap-2 pr-7">
+                                        <span className="text-[11px] font-bold text-slate-400 w-4">{idx + 1}.</span>
+                                        <input
+                                            type="text"
+                                            value={item.name}
+                                            onChange={(e) => updateEditItem(item._key, 'name', e.target.value)}
+                                            placeholder="Nama barang / jasa"
+                                            className="flex-1 h-8 px-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-xs font-semibold"
+                                        />
+                                    </div>
+                                    <div className="grid grid-cols-12 gap-2 items-center pl-6">
+                                        <div className="col-span-3">
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                value={item.qty}
+                                                onChange={(e) => updateEditItem(item._key, 'qty', parseInt(e.target.value, 10) || 1)}
+                                                className="w-full h-8 px-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-xs font-bold text-center tabular-nums"
+                                            />
+                                        </div>
+                                        <div className="col-span-5">
                                             <input
                                                 type="text"
-                                                value={item.name}
-                                                onChange={(e) => updateEditItem(item._key, 'name', e.target.value)}
-                                                placeholder="Nama barang / jasa"
-                                                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-sm font-bold focus:border-blue-500 outline-none transition-all"
+                                                value={item.price !== '' ? Number(item.price).toLocaleString('id-ID') : ''}
+                                                onChange={(e) => updateEditItem(item._key, 'price', parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 0)}
+                                                className="w-full h-8 px-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-xs font-bold tabular-nums"
                                             />
-                                            <div className="flex gap-2">
-                                                <div className="w-20">
-                                                    <label className="text-[8px] font-bold text-slate-400 uppercase">Qty</label>
-                                                    <input
-                                                        type="number"
-                                                        min="1"
-                                                        value={item.qty}
-                                                        onChange={(e) => updateEditItem(item._key, 'qty', parseInt(e.target.value) || 1)}
-                                                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-sm font-bold text-center focus:border-blue-500 outline-none transition-all"
-                                                    />
-                                                </div>
-                                                <div className="flex-1">
-                                                    <label className="text-[8px] font-bold text-slate-400 uppercase">Harga Satuan</label>
-                                                    <div className="relative">
-                                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-bold">Rp</span>
-                                                        <input
-                                                            type="text"
-                                                            value={item.price !== '' ? Number(item.price).toLocaleString('id-ID') : ''}
-                                                            onChange={(e) => {
-                                                                const val = e.target.value.replace(/[^0-9]/g, '');
-                                                                updateEditItem(item._key, 'price', parseInt(val) || 0);
-                                                            }}
-                                                            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg pl-9 pr-3 py-2 text-sm font-bold focus:border-blue-500 outline-none transition-all"
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="w-28 text-right pt-4">
-                                                    <span className="text-sm font-black text-blue-600">{formatRupiah((item.qty || 0) * (item.price || 0))}</span>
-                                                </div>
-                                            </div>
-                                            <input
-                                                type="text"
-                                                value={item.note}
-                                                onChange={(e) => updateEditItem(item._key, 'note', e.target.value)}
-                                                placeholder="Catatan item (opsional)"
-                                                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-[11px] text-slate-500 focus:border-blue-500 outline-none transition-all italic"
-                                            />
+                                        </div>
+                                        <div className="col-span-4 text-right text-xs font-bold text-blue-600 tabular-nums">
+                                            {formatRupiah((item.qty || 0) * (item.price || 0))}
                                         </div>
                                     </div>
                                 </div>
                             ))}
-                            {editItems.length === 0 && (
-                                <div className="text-center py-8 text-slate-300 dark:text-slate-600">
-                                    <FiFileText size={32} className="mx-auto mb-2 opacity-30" />
-                                    <p className="text-[10px] font-black uppercase tracking-widest">Belum ada item</p>
-                                </div>
-                            )}
                         </div>
                     </div>
 
-                    {/* Totals */}
-                    <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
-                        <div className="flex justify-between items-center text-xs">
-                            <span className="font-bold text-slate-400 uppercase tracking-widest text-[10px]">Subtotal</span>
-                            <span className="font-black text-slate-700 dark:text-slate-200">{formatRupiah(editSubtotal)}</span>
+                    <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2 text-xs tabular-nums">
+                        <div className="flex justify-between"><span className="text-slate-500">Subtotal</span><span className="font-bold">{formatRupiah(editSubtotal)}</span></div>
+                        <div className="flex justify-between items-center">
+                            <span className="text-slate-500">Diskon</span>
+                            <input
+                                type="text"
+                                value={editDiscount !== '' ? Number(editDiscount).toLocaleString('id-ID') : ''}
+                                onChange={(e) => setEditDiscount(parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 0)}
+                                className="w-36 h-8 px-2.5 bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 rounded text-xs font-bold text-rose-600 text-right"
+                            />
                         </div>
-                        <div className="flex justify-between items-center text-xs">
-                            <span className="font-bold text-slate-400 uppercase tracking-widest text-[10px]">Diskon</span>
-                            <div className="relative w-40">
-                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-rose-400 font-bold">-Rp</span>
-                                <input
-                                    type="text"
-                                    value={editDiscount !== '' ? Number(editDiscount).toLocaleString('id-ID') : ''}
-                                    onChange={(e) => {
-                                        const val = e.target.value.replace(/[^0-9]/g, '');
-                                        setEditDiscount(parseInt(val) || 0);
-                                    }}
-                                    className="w-full bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 rounded-lg pl-11 pr-3 py-1.5 text-sm font-black text-rose-600 text-right focus:border-rose-500 outline-none transition-all"
-                                />
-                            </div>
-                        </div>
-                        <div className="flex justify-between items-center pt-3 border-t border-slate-200 dark:border-slate-700">
-                            <span className="font-black text-slate-500 uppercase tracking-widest text-[10px]">Total Akhir</span>
-                            <span className="text-2xl font-black text-blue-600 tracking-tighter">{formatRupiah(editTotal)}</span>
+                        <div className="flex justify-between items-center pt-2 border-t border-slate-200 dark:border-slate-700 text-sm">
+                            <span className="font-bold">Total Akhir</span>
+                            <span className="font-extrabold text-blue-600">{formatRupiah(editTotal)}</span>
                         </div>
                         <div>
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 block">Nominal Dibayar (Lunas jika ≥ Total)</label>
-                            <div className="relative">
-                                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">Rp</span>
-                                <input
-                                    type="text"
-                                    value={editForm.paidAmount !== '' ? Number(editForm.paidAmount).toLocaleString('id-ID') : ''}
-                                    onChange={(e) => {
-                                        const val = e.target.value.replace(/[^0-9]/g, '');
-                                        setEditForm(prev => ({ ...prev, paidAmount: val }));
-                                    }}
-                                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-800 dark:text-white outline-none focus:border-blue-500 transition-all"
-                                />
-                            </div>
+                            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Nominal Dibayar</label>
+                            <input
+                                type="text"
+                                value={editForm.paidAmount !== '' ? Number(editForm.paidAmount).toLocaleString('id-ID') : ''}
+                                onChange={(e) => setEditForm(prev => ({ ...prev, paidAmount: e.target.value.replace(/[^0-9]/g, '') }))}
+                                className={inputClass}
+                            />
                         </div>
                     </div>
                 </div>
@@ -894,26 +753,20 @@ export default function CashierPaymentPage({ onNavigate }) {
                 onClose={() => setSelectedDeleteTrx(null)}
                 title="Hapus Transaksi (Void)"
                 footer={
-                    <div className="flex gap-4 w-full">
-                        <button
-                            onClick={() => setSelectedDeleteTrx(null)}
-                            className="flex-1 px-6 py-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all"
-                        >
+                    <div className="flex gap-2.5 w-full">
+                        <button onClick={() => setSelectedDeleteTrx(null)} className="flex-1 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300">
                             Batal
                         </button>
-                        <button
-                            onClick={handleDelete}
-                            className="flex-1 px-6 py-4 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl shadow-rose-500/20 transition-all flex items-center justify-center gap-3"
-                        >
-                            <FiTrash2 size={16} />Hapus Transaksi
+                        <button onClick={handleDelete} className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5">
+                            <FiTrash2 size={14} /> Hapus Transaksi
                         </button>
                     </div>
                 }
             >
-                <div className="p-4 bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-2xl border border-rose-100 dark:border-rose-500/20 flex flex-col items-center text-center gap-4">
-                    <FiAlertTriangle size={48} className="my-2" />
-                    <p className="font-bold text-sm">Apakah Anda yakin ingin MENGHAPUS (Void) transaksi ini?</p>
-                    <p className="text-xs opacity-80">Aksi ini bersifat permanen, stok produk akan dikembalikan, dan riwayat akan dihapus.</p>
+                <div className="p-3 bg-rose-50 dark:bg-rose-900/20 text-rose-700 dark:text-rose-400 rounded-xl border border-rose-200/70 dark:border-rose-800/40 text-center space-y-1.5">
+                    <FiAlertTriangle size={28} className="mx-auto" />
+                    <p className="font-bold text-xs">Yakin ingin menghapus transaksi {selectedDeleteTrx?.invoiceNo}?</p>
+                    <p className="text-[11px] opacity-80">Stok produk akan dikembalikan dan riwayat transaksi akan dihapus permanen.</p>
                 </div>
             </Modal>
         </div>

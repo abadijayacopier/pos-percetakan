@@ -1,38 +1,25 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import api from '../services/api';
-import { formatRupiah, generateInvoice, generateRawReceipt, printViaBluetooth, initQZ, printViaQZ } from '../utils';
+import { formatRupiah, generateInvoice, generateRawReceipt, printViaBluetooth, printViaQZ } from '../utils';
 import useKeyboardShortcuts from '../hooks/useKeyboardShortcuts';
 import Modal from '../components/Modal';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { useTheme } from '../contexts/ThemeContext';
 import Swal from 'sweetalert2';
 import ReceiptProMax from '../components/ReceiptProMax';
-import PosHeader from '../components/pos/PosHeader';
 import PosCalculator from '../components/pos/PosCalculator';
 import PosPendingModal from '../components/pos/PosPendingModal';
-import { 
-    Search, RefreshCw, ShoppingCart, Save, CreditCard, 
-    User, ChevronRight, X, Minus, Plus, Trash2, 
-    Package, LayoutGrid, Clock, Settings, Maximize, 
-    LogOut, UserPlus, Info, AlertCircle, CheckCircle2,
-    Book, CheckCircle, Smartphone, MapPin, Mail, Phone,
-    Calculator, History
-} from 'lucide-react';
-import { FiPrinter, FiSearch, FiCheckCircle, FiUserPlus, FiChevronRight, FiList, FiPlus, FiArrowLeft, FiMessageCircle, FiUserCheck } from 'react-icons/fi';
+import PosHelpModal from '../components/pos/PosHelpModal';
+import PosRecapModal from '../components/pos/PosRecapModal';
+import SupermarketPosView from '../components/pos/SupermarketPosView';
+import { FiPrinter, FiSearch, FiCheckCircle, FiPlus, FiMessageCircle, FiUserCheck, FiPhone, FiX, FiUserPlus, FiUsers } from 'react-icons/fi';
 
-export default function IntegratedPos({ onNavigate, pageState, onFullscreenChange, storeSettings }) {
+export default function IntegratedPos({ onNavigate, onFullscreenChange, storeSettings }) {
     const { user } = useAuth();
     const { showToast } = useToast();
-    const { themeMode: theme, setTheme: toggleTheme } = useTheme();
-    const isElectron = navigator.userAgent.toLowerCase().includes('electron');
-    const API_HOST = isElectron ? 'http://localhost:5001' : (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? '' : window.location.origin);
 
     // Basic States
-    const [activeServiceTab, setActiveServiceTab] = useState('fotocopy'); // 'fotocopy' | 'jilid' | 'cetak'
     const [products, setProducts] = useState([]);
-    const [fotocopyPrices, setFotocopyPrices] = useState([]);
-    const [searchQuery, setSearchQuery] = useState('');
     const [cart, setCart] = useState(() => {
         try {
             const saved = localStorage.getItem('pos_cart');
@@ -43,18 +30,11 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
         }
     });
     const [isMobile, setIsMobile] = useState(window.innerWidth < 1024);
-    const [isCartOpen, setIsCartOpen] = useState(false);
-    const [selectedCategory, setSelectedCategory] = useState('all');
-    const [isLoading, setIsLoading] = useState(false);
 
     // Persist cart to localStorage
     useEffect(() => {
         localStorage.setItem('pos_cart', JSON.stringify(cart));
     }, [cart]);
-    const [bindingPrices, setBindingPrices] = useState([]);
-    const [printPrices, setPrintPrices] = useState([]);
-    const [currentTime, setCurrentTime] = useState(new Date());
-    const [materials, setMaterials] = useState([]); // Opsi B
 
     // Customer States
     const [customers, setCustomers] = useState([]);
@@ -62,12 +42,30 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
     const [manualCustomerName, setManualCustomerName] = useState('');
     const [isCustomerModalOpen, setCustomerModalOpen] = useState(false);
     const [customerSearch, setCustomerSearch] = useState('');
+    const [customerCategoryFilter, setCustomerCategoryFilter] = useState('all');
 
-    // Clock Effect
-    useEffect(() => {
-        const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-        return () => clearInterval(timer);
-    }, []);
+    const filteredCustomers = useMemo(() => {
+        let list = customers || [];
+        if (customerCategoryFilter === 'vip') {
+            list = list.filter(c => (c.type || '').toLowerCase() === 'vip');
+        } else if (customerCategoryFilter === 'corporate') {
+            list = list.filter(c => (c.type || '').toLowerCase() === 'corporate' || (c.type || '').toLowerCase() === 'service');
+        } else if (customerCategoryFilter === 'walkin') {
+            list = list.filter(c => !(c.type) || (c.type || '').toLowerCase() === 'walkin');
+        }
+
+        const q = customerSearch.trim().toLowerCase();
+        if (q) {
+            list = list.filter(c =>
+                (c.name || '').toLowerCase().includes(q) ||
+                (c.phone || '').includes(q) ||
+                (c.email || '').toLowerCase().includes(q) ||
+                (c.address || '').toLowerCase().includes(q) ||
+                (c.type || '').toLowerCase().includes(q)
+            );
+        }
+        return list;
+    }, [customers, customerSearch, customerCategoryFilter]);
 
     // Fullscreen Event Listener
     useEffect(() => {
@@ -87,30 +85,6 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
         return () => window.removeEventListener('resize', handleResize);
     }, []);
 
-    // Fotocopy Config State
-    const [fcConfig, setFcConfig] = useState({
-        paper: 'HVS A4',
-        color: 'bw',
-        side: '1',
-        quantity: 1
-    });
-
-    // Jilid & Print States
-    const [printType, setPrintType] = useState(null);
-    const [jilidType, setJilidType] = useState(null);
-    const [fcDiscounts, setFcDiscounts] = useState([]);
-
-    // Digital & Service Order States (Opsi B)
-    const [digitalMatId, setDigitalMatId] = useState('');
-    const [digitalWidth, setDigitalWidth] = useState('');
-    const [digitalHeight, setDigitalHeight] = useState('');
-    const [digitalQty, setDigitalQty] = useState(1);
-    const [digitalNotes, setDigitalNotes] = useState('');
-    const [digitalDesignFee, setDigitalDesignFee] = useState(0);
-    const [serviceDevice, setServiceDevice] = useState('');
-    const [serviceIssue, setServiceIssue] = useState('');
-    const [serviceCost, setServiceCost] = useState('');
-
     // Payment & Modal States
     const [isPaymentModalOpen, setPaymentModalOpen] = useState(false);
     const [paymentMethod, setPaymentMethod] = useState('tunai');
@@ -119,17 +93,17 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
     const [isDiscountModalOpen, setDiscountModalOpen] = useState(false);
     const [globalDiscount, setGlobalDiscount] = useState(0);
     const [isProcessingPayment, setIsProcessingPayment] = useState(false);
-    const [customerWa, setCustomerWa] = useState(''); // State untuk WhatsApp
-    const [transactionNotes, setTransactionNotes] = useState(''); // State untuk Catatan/Keterangan
-    const [taxEnabled, setTaxEnabled] = useState(false);
+    const [customerWa, setCustomerWa] = useState('');
+    const [transactionNotes, setTransactionNotes] = useState('');
+    const [taxEnabled, setTaxEnabled] = useState(() => localStorage.getItem('pos_tax_active') === 'true');
     const [isCalculatorOpen, setCalculatorOpen] = useState(false);
     const [isPendingModalOpen, setPendingModalOpen] = useState(false);
-    const [taxPercentage, setTaxPercentage] = useState(11);
-
-    // Mencegah ID invoice terus berubah akibat re-render dari timer
-    const draftInvoiceId = useMemo(() => {
-        return 'ID Pesanan: #INV-' + Date.now().toString().slice(-8);
-    }, [cart.length === 0, transactionComplete]);
+    const [isHelpModalOpen, setHelpModalOpen] = useState(false);
+    const [isRecapModalOpen, setRecapModalOpen] = useState(false);
+    const [taxPercentage, setTaxPercentage] = useState(() => {
+        const saved = localStorage.getItem('pos_tax_rate');
+        return saved !== null ? Number(saved) : 11;
+    });
 
     // Printer Settings
     const [printerSettings, setPrinterSettings] = useState({
@@ -143,46 +117,26 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
         receiptFooter: ''
     });
 
-    const searchInputRef = useRef(null);
     const barcodeBuffer = useRef('');
     const lastKeyTime = useRef(Date.now());
+    const searchInputRef = useRef(null);
 
     // Initial Data Loading
     useEffect(() => {
         const loadInitialData = async () => {
             try {
-                const [productsRes, customersRes, fcRes, settingsRes, materialsRes] = await Promise.all([
+                const [productsRes, customersRes, settingsRes] = await Promise.all([
                     api.get('/products').catch(() => ({ data: [] })),
                     api.get('/customers').catch(() => ({ data: [] })),
-                    api.get('/transactions/fotocopy-prices').catch(() => ({ data: [] })),
-                    api.get('/settings').catch(() => ({ data: [] })),
-                    api.get('/materials').catch(() => ({ data: [] }))
+                    api.get('/settings').catch(() => ({ data: [] }))
                 ]);
 
-                // Filter or set states directly
                 setProducts(productsRes.data || []);
                 setCustomers(customersRes.data || []);
-                setFotocopyPrices(fcRes.data || []);
-                setMaterials((materialsRes.data || []).filter(m => m.is_active && m.kategori === 'digital'));
 
-                // Load Settings
                 const allSettings = settingsRes.data || [];
                 const sMap = {};
                 allSettings.forEach(s => { sMap[s.key] = s.value; });
-
-                let bData = [];
-                try { bData = sMap.binding_prices ? JSON.parse(sMap.binding_prices) : []; } catch (e) { }
-                setBindingPrices(bData);
-                if (bData.length > 0) setJilidType(bData[0]);
-
-                let pDataRaw = [];
-                try { pDataRaw = sMap.print_prices ? JSON.parse(sMap.print_prices) : []; } catch (e) { }
-                const pData = pDataRaw.map(p => ({
-                    ...p,
-                    name: p.name || `Print ${p.paper} (${p.color === 'bw' ? 'B/W' : 'Warna'}) ${p.side === '2' ? 'Bolak-balik' : '1 Sisi'}`
-                }));
-                setPrintPrices(pData);
-                if (pData.length > 0) setPrintType(pData[0]);
 
                 setPrinterSettings({
                     autoPrint: sMap.auto_print === 'true',
@@ -195,12 +149,12 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
                     receiptFooter: sMap.receipt_footer || ''
                 });
 
-                if (sMap.fc_discounts) {
-                    try { setFcDiscounts(JSON.parse(sMap.fc_discounts)); } catch (e) { }
+                if (localStorage.getItem('pos_tax_active') === null) {
+                    setTaxEnabled(sMap.tax_enabled === 'true' || sMap.tax_enabled === true);
                 }
-
-                setTaxEnabled(sMap.tax_enabled === 'true' || sMap.tax_enabled === true);
-                setTaxPercentage(parseFloat(sMap.tax_percentage) || 11);
+                if (localStorage.getItem('pos_tax_rate') === null) {
+                    setTaxPercentage(parseFloat(sMap.tax_percentage) || 11);
+                }
             } catch (error) {
                 console.error('Failed to load initial data:', error);
             }
@@ -247,37 +201,45 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
         return customer?.name || 'Umum';
     };
 
-    // Helper: find price for fotocopy based on selection
-    const getFcUnitPrice = (paper, color, side) => {
-        const priceObj = fotocopyPrices.find(p => p.paper === paper && p.color === color && p.side === side);
-        return priceObj ? priceObj.price : 0;
-    };
     const subtotal = useMemo(() => cart.reduce((acc, item) => acc + (Number(item.sellPrice || 0) * item.quantity), 0), [cart]);
-    const taxAmount = useMemo(() => taxEnabled ? Math.round((subtotal - globalDiscount) * (taxPercentage / 100)) : 0, [subtotal, globalDiscount, taxEnabled, taxPercentage]);
-    const total = useMemo(() => subtotal - globalDiscount + taxAmount, [subtotal, globalDiscount, taxAmount]);
+    const taxAmount = useMemo(() => taxEnabled ? Math.round(Math.max(0, subtotal - globalDiscount) * (taxPercentage / 100)) : 0, [subtotal, globalDiscount, taxEnabled, taxPercentage]);
+    const total = useMemo(() => Math.max(0, subtotal - globalDiscount + taxAmount), [subtotal, globalDiscount, taxAmount]);
 
-    const filteredProducts = useMemo(() => {
-        return products.filter(p => {
-            const matchesSearch = !searchQuery || 
-                p.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                (p.sku && p.sku.toLowerCase().includes(searchQuery.toLowerCase())) ||
-                (p.code && p.code.toLowerCase().includes(searchQuery.toLowerCase()));
-            const matchesCategory = selectedCategory === 'all' || (p.category && p.category.toLowerCase() === selectedCategory.toLowerCase());
-            const isRetail = !p.type || (p.type.toLowerCase() !== 'service' && p.type.toLowerCase() !== 'fotocopy');
-            return matchesSearch && matchesCategory && isRetail;
+    const quickCashOptions = useMemo(() => {
+        const list = new Set();
+        if (total > 0) list.add(total);
+        const standardDenoms = [1000, 2000, 5000, 10000, 20000, 50000, 100000];
+        for (const d of standardDenoms) {
+            if (d > total) list.add(d);
+        }
+        if (total >= 50000) {
+            list.add(Math.ceil(total / 50000) * 50000);
+            list.add(Math.ceil(total / 100000) * 100000);
+        }
+        return Array.from(list).sort((a, b) => a - b).slice(0, 5);
+    }, [total]);
+
+    // Cart Handlers
+    const addToCart = useCallback((product, qty = 1) => {
+        const addQty = Math.max(1, parseInt(qty, 10) || 1);
+        if (!product.bannerMeta && product.type !== 'jasa' && product.stock !== undefined && product.stock !== null && product.stock <= 0) {
+            showToast(`Perhatian: Stok "${product.name}" tercatat 0 di sistem. Transaksi tetap dilanjutkan.`, 'warning');
+        }
+        const price = product.sellPrice || product.price || 0;
+        const productWithPrice = { ...product, sellPrice: price };
+        setCart(prev => {
+            const existing = prev.find(item => item.id === product.id);
+            if (existing) {
+                return prev.map(item => item.id === product.id ? { ...item, quantity: item.quantity + addQty } : item);
+            }
+            return [...prev, { ...productWithPrice, quantity: addQty }];
         });
-    }, [products, searchQuery, selectedCategory]);
+    }, [showToast]);
 
-    // Barcode Listener
+    // Hardware Barcode Listener
     useEffect(() => {
         const handleKeyPress = (e) => {
-
-            if (e.key === 'F11') {
-                e.preventDefault();
-                toggleFullScreen();
-                return;
-            }
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
 
             const now = Date.now();
             if (now - lastKeyTime.current > 100) barcodeBuffer.current = '';
@@ -286,9 +248,9 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
             if (e.key === 'Enter') {
                 if (barcodeBuffer.current.length > 3) {
                     const code = barcodeBuffer.current;
-                    const product = products.find(p => p.code === code);
+                    const product = products.find(p => p.code === code || p.sku === code);
                     if (product) {
-                        addToCart(product);
+                        addToCart(product, 1);
                         showToast(`Ditambahkan otomatis: ${product.name}`, 'success');
                     } else {
                         showToast(`Produk dengan kode ${code} tidak ditemukan`, 'warning');
@@ -302,7 +264,7 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
 
         window.addEventListener('keydown', handleKeyPress);
         return () => window.removeEventListener('keydown', handleKeyPress);
-    }, [products, printerSettings]);
+    }, [products, addToCart, showToast]);
 
     const toggleFullScreen = () => {
         if (!document.fullscreenElement) {
@@ -312,224 +274,80 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
         }
     };
 
-
-    // Cart Handlers
-    const addToCart = (product) => {
-        if (product.stock <= 0) { Swal.fire({ icon: 'warning', title: 'Stok Habis', text: 'Stok barang habis!', timer: 2500 }); return; }
-        const price = product.sellPrice || product.price || 0;
-        const productWithPrice = { ...product, sellPrice: price };
-        setCart(prev => {
-            const existing = prev.find(item => item.id === product.id);
-            if (existing) {
-                if (existing.quantity >= product.stock) return prev;
-                return prev.map(item => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
-            }
-            return [...prev, { ...productWithPrice, quantity: 1 }];
-        });
-        if (isMobile) setIsCartOpen(true);
-    };
-
-    const updateQty = (id, delta, isAbsolute = false) => {
+    const updateQty = useCallback((id, delta, isAbsolute = false) => {
         setCart(prev => prev.map(item => {
             if (item.id === id) {
-                const newQty = isAbsolute ? delta : Math.max(0, item.quantity + delta);
-                if (!isAbsolute && delta > 0 && item.stock && newQty > item.stock) return item;
+                if (isAbsolute) {
+                    const parsed = parseInt(delta, 10);
+                    if (isNaN(parsed)) return item;
+                    let newQty = Math.max(1, parsed);
+                    if (item.stock && item.stock > 0 && !item.bannerMeta && newQty > item.stock) {
+                        newQty = item.stock;
+                        showToast(`Stok maksimal ${item.stock}`, 'warning');
+                    }
+                    return { ...item, quantity: newQty };
+                }
+                const newQty = Math.max(0, item.quantity + delta);
+                if (delta > 0 && item.stock && !item.bannerMeta && newQty > item.stock) {
+                    showToast(`Stok maksimal ${item.stock}`, 'warning');
+                    return item;
+                }
                 return { ...item, quantity: newQty };
             }
             return item;
         }).filter(item => item.quantity > 0));
-    };
+    }, [showToast]);
 
-    const updateItemNote = (id, note) => {
-        setCart(prev => prev.map(item => item.id === id ? { ...item, note } : item));
-    };
-
-    const removeAll = async () => {
-        if (cart.length === 0) return;
-        const { isConfirmed } = await Swal.fire({
-            title: 'Batalkan Transaksi?',
-            text: 'Semua item di keranjang akan dihapus.',
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonText: 'Ya, Batalkan',
-            cancelButtonText: 'Lanjut Transaksi',
-            customClass: {
-                confirmButton: 'bg-rose-500 hover:bg-rose-600 text-white font-bold py-3 px-6 rounded-xl ml-3',
-                cancelButton: 'bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3 px-6 rounded-xl',
-                popup: 'rounded-[1.5rem] dark:bg-slate-800 dark:text-white',
-                title: 'text-slate-800 dark:text-white font-black',
-                htmlContainer: 'text-slate-600 dark:text-slate-300'
-            },
-            buttonsStyling: false
-        });
-
-        if (isConfirmed) {
-            setCart([]);
-            setGlobalDiscount(0);
-            setSelectedCustomerId(null);
-            setManualCustomerName('');
-        }
-    };
-
-    const removeFromCart = (index) => {
+    const removeFromCart = useCallback((index) => {
         setCart(prev => prev.filter((_, i) => i !== index));
-    };
+    }, []);
 
-    const categories = useMemo(() => {
-        const uniqueCats = [...new Set(products.map(p => p.category).filter(Boolean))];
-        return uniqueCats.map((cat, index) => ({ id: cat, name: cat }));
-    }, [products]);
-
-    const fetchInitialData = async () => {
-        setIsLoading(true);
-        // We already have loadInitialData in useEffect, so let's just use it or copy logic
-        // For now, let's just trigger a re-fetch of products
-        try {
-            const res = await api.get('/products');
-            setProducts(res.data || []);
-            showToast('Data produk berhasil diperbarui', 'success');
-        } catch (e) {
-            showToast('Gagal memuat ulang data', 'error');
-        } finally {
-            setIsLoading(false);
+    // Modals & Actions
+    const toggleDiscountModal = () => setDiscountModalOpen(prev => !prev);
+    const openPayment = () => {
+        if (cart.length > 0) {
+            setPaymentMethod('tunai');
+            setAmountPaid(String(total));
+            setPaymentModalOpen(true);
         }
     };
 
-    // Services Add logic
-    const addFotocopyToCart = (paper, color, side, qty) => {
-        if (qty <= 0) {
-            showToast('Jumlah lembar Fotocopy harus lebih dari 0', 'warning');
-            return;
-        }
-        const unitPrice = getFcUnitPrice(paper, color, side);
-        const name = `Fotocopy ${paper} (${color === 'bw' ? 'B/W' : 'Warna'}, ${side === '1' ? '1 Sisi' : 'Bolak-balik'})`;
-        const existingItem = cart.find(c => c.type === 'fotocopy' && c.name === name);
-        if (existingItem) {
-            updateQty(existingItem.id, qty);
-            showToast('Keranjang diperbarui!', 'success');
-            setFcConfig(prev => ({ ...prev, quantity: 1 }));
-            return;
-        }
-
-        const newItem = {
-            id: `fc-${Date.now()}-${Math.random()}`,
-            name,
-            sellPrice: unitPrice,
-            quantity: qty,
-            type: 'fotocopy',
-            meta: { paper, color, side, unitPrice }
-        };
-        setCart(prev => [...prev, newItem]);
-        showToast('Ditambahkan ke keranjang!', 'success');
-        setFcConfig(prev => ({ ...prev, quantity: 1 }));
-        if (isMobile) setIsCartOpen(true);
-    };
-
-    const addJilidToCart = (item, qty) => {
-        if (!item) {
-            showToast('Pilih jenis Spesifikasi Jilid terlebih dahulu.', 'warning');
-            return;
-        }
-        if (qty <= 0) {
-            showToast('Masukkan jumlah Qty Jilid.', 'warning');
-            return;
-        }
-        const existingItem = cart.find(c => c.name === item.name && c.type === 'service');
-        if (existingItem) {
-            updateQty(existingItem.id, 1); // Always increment by 1 sequentially
-            showToast('Keranjang diperbarui!', 'success');
-        } else {
-            const newItem = {
-                id: `jilid-${Date.now()}-${Math.random()}`,
-                name: `${item.name}`,
-                sellPrice: item.price,
-                quantity: 1, // Start with 1
-                type: 'service'
-            };
-            setCart(prev => [...prev, newItem]);
-            showToast('Jilid ditambahkan ke keranjang!', 'success');
-        }
-        if (isMobile) setIsCartOpen(true);
-    };
-
-    const addPrintToCart = (item, qty) => {
-        if (!item) { showToast('Pilih Spesifikasi Cetak terlebih dahulu.', 'warning'); return; }
-        if (qty <= 0) { showToast('Masukkan Jumlah Lembar untuk Print.', 'warning'); return; }
-        const name = `Print ${item.paper} ${item.color.toUpperCase()} ${item.side === '2' ? '(Bolak-balik)' : '(1 Sisi)'}`;
-        const existingItem = cart.find(c => c.name === name && c.type === 'service');
-        if (existingItem) {
-            updateQty(existingItem.id, 1); // Always increment by 1 sequentially
-            showToast('Keranjang diperbarui!', 'success');
-        } else {
-            const newItem = {
-                id: `print-${Date.now()}-${Math.random()}`,
-                name,
-                sellPrice: item.price,
-                quantity: 1, // Start with 1
-                type: 'service'
-            };
-            setCart(prev => [...prev, newItem]);
-            showToast('Print ditambahkan ke keranjang!', 'success');
-        }
-        if (isMobile) setIsCartOpen(true);
-    };
-
-    const addDigitalToCart = (matId, w, h, qty, notes) => {
-        const mat = materials.find(m => m.id === matId);
-        if (!mat) { showToast('Pilih bahan terlebih dahulu', 'warning'); return; }
-        if (!w || !h) { showToast('Masukkan ukuran panjang & lebar', 'warning'); return; }
-
-        const luas = parseFloat(w) * parseFloat(h);
-        const unitPrice = parseFloat(mat.harga_jual) || 0;
-        const designFee = parseFloat(digitalDesignFee) || 0;
-        const subtotalCalc = (luas * unitPrice * qty) + designFee;
-
-        const newItem = {
-            id: `dig-${Date.now()}-${Math.random()}`,
-            name: `Banner: ${mat.nama_bahan} (${w}x${h}m)${designFee > 0 ? ' + Desain' : ''}`,
-            sellPrice: (unitPrice * luas) + (designFee / (qty || 1)), // Price per unit distributed
-            quantity: qty,
-            type: 'digital',
-            meta: { materialId: matId, width: w, height: h, notes, designFee }
-        };
-        setCart(prev => [...prev, newItem]);
-        showToast('Order Digital ditambahkan!', 'success');
-        setDigitalWidth(''); setDigitalHeight(''); setDigitalNotes('');
-        setDigitalDesignFee(0);
-        if (isMobile) setIsCartOpen(true);
-    };
-
-    const addServiceToCart = (device, issue, cost) => {
-        if (!device || !issue) { showToast('Lengkapi info service', 'warning'); return; }
-        const newItem = {
-            id: `srv-${Date.now()}-${Math.random()}`,
-            name: `Service: ${device} (${issue})`,
-            sellPrice: parseInt(cost) || 0,
-            quantity: 1,
-            type: 'service_order',
-            meta: { device, issue }
-        };
-        setCart(prev => [...prev, newItem]);
-        showToast('Order Service ditambahkan!', 'success');
-        setServiceDevice(''); setServiceIssue(''); setServiceCost('');
-        if (isMobile) setIsCartOpen(true);
-    };
-
-    // Modals
-    const toggleDiscountModal = () => setDiscountModalOpen(!isDiscountModalOpen);
-    const openPayment = () => { if (cart.length > 0) setPaymentModalOpen(true); };
     const openCashDrawer = async () => {
+        if (!printerSettings.printerName) {
+            showToast('Printer belum dikonfigurasi untuk buka laci kasir', 'warning');
+            return;
+        }
         try {
-            if (!printerSettings.printerName) return;
             await api.post('/print/open-drawer', { printerName: printerSettings.printerName });
+            showToast('Perintah buka laci kasir dikirim', 'success');
         } catch (err) {
             console.error('Failed to open cash drawer:', err);
+            showToast('Gagal membuka laci kasir', 'error');
         }
+    };
+
+    const handleExitPos = () => {
+        if (cart.length === 0) {
+            onNavigate?.('dashboard');
+            return;
+        }
+        Swal.fire({
+            title: 'Keluar dari Kasir POS?',
+            text: 'Keranjang masih tersimpan otomatis saat Anda kembali nanti.',
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Ya, ke Dashboard',
+            cancelButtonText: 'Tetap di Kasir',
+            confirmButtonColor: '#2563eb'
+        }).then(({ isConfirmed }) => {
+            if (isConfirmed) onNavigate?.('dashboard');
+        });
     };
 
     const closePaymentModal = () => {
         setPaymentModalOpen(false);
         if (transactionComplete) {
+            setTransactionComplete(null);
             setCart([]);
             setGlobalDiscount(0);
             setAmountPaid('');
@@ -545,7 +363,6 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
         }
 
         try {
-            // Dynamic Printer Auto-Switching: Mobile -> 58mm Bluetooth, Desktop -> User Preferred (LX-310/80mm)
             const effectivePrinterSize = isMobile ? '58mm' : printerSettings.printerSize;
 
             const receiptText = generateRawReceipt(transaction, {
@@ -559,17 +376,13 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
             if (isMobile) {
                 printViaBluetooth(receiptText);
             } else if (effectivePrinterSize === 'lx310') {
-                // Double print for LX-310 as requested by user
                 await printViaQZ({ data: receiptText, paperSize: printerSettings.paperSize }, printerSettings.printerName || 'LX-310');
                 if (printerSettings.printerSize === 'lx310') {
-                    // Slight delay to ensure printer buffer handles both
                     setTimeout(async () => {
                         await printViaQZ({ data: receiptText, paperSize: printerSettings.paperSize }, printerSettings.printerName || 'LX-310');
                     }, 1000);
                 }
             } else if (effectivePrinterSize === 'inkjet') {
-                // For inkjet/laser, we use the high-quality browser print (ReceiptProMax Invoice Layout)
-                // This ensures it looks like a professional invoice, not just plain text
                 showToast('Membuka pratinjau cetak...', 'info');
                 setTimeout(() => {
                     window.print();
@@ -603,7 +416,6 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
             return;
         }
 
-        // Clean number for formatting
         let formattedNumber = number.replace(/[^0-9]/g, '');
         if (formattedNumber.startsWith('0')) {
             formattedNumber = '62' + formattedNumber.slice(1);
@@ -613,11 +425,10 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
 
         const storeName = printerSettings.storeName || 'Abadi Jaya POS';
         const itemsList = (trx.items || []).map(item => `- ${item.name} (x${item.qty})`).join('\n');
-        
+
         const messageText = `Halo *${trx.customerName || 'Pelanggan'}*,\n\nTerima kasih telah berbelanja di *${storeName}*.\n\nBerikut detail transaksi Anda:\n--------------------------\nNo. Invoice: *${trx.invoiceNo}*\nTanggal: ${new Date(trx.date).toLocaleString('id-ID')}\n\n*Item:*\n${itemsList}\n\n*Total: ${formatRupiah(trx.total)}*\n*Status: ${trx.status.toUpperCase()}*\n--------------------------\n\nSimpan link nota digital Anda jika diperlukan. Terimakasih!`;
 
         try {
-            // Coba kirim via Gateway dulu
             showToast('Mengirim via Gateway...', 'info');
             const res = await api.post('/wa-gateway/test', {
                 to: formattedNumber,
@@ -637,7 +448,6 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
             }
         } catch (error) {
             console.warn('Gateway WA failed, falling back to manual link:', error);
-            // Fallback ke link manual jika gateway gagal/tidak aktif
             const encodedMessage = encodeURIComponent(messageText);
             const waUrl = `https://wa.me/${formattedNumber}?text=${encodedMessage}`;
             window.open(waUrl, '_blank');
@@ -645,13 +455,60 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
         }
     };
 
+    const closePaymentModalRef = useRef(closePaymentModal);
+    closePaymentModalRef.current = closePaymentModal;
+    const handleDirectPrintRef = useRef(handleDirectPrint);
+    handleDirectPrintRef.current = handleDirectPrint;
+
+    // Keyboard shortcuts for Transaction Complete modal: Enter to Print, Esc to close
+    useEffect(() => {
+        if (!transactionComplete) return;
+        const handleSuccessKey = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleDirectPrintRef.current?.(transactionComplete);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                closePaymentModalRef.current?.();
+            }
+        };
+        window.addEventListener('keydown', handleSuccessKey);
+        return () => window.removeEventListener('keydown', handleSuccessKey);
+    }, [transactionComplete]);
+
+    const resolveCartType = () => {
+        const types = cart.map(c => (c.type || '').toLowerCase());
+        const uniqueTypes = [...new Set(types)];
+
+        if (uniqueTypes.length === 1) {
+            const t = uniqueTypes[0];
+            if (t === 'atk') return 'Kasir';
+            if (t === 'fotocopy' || t === 'service') return 'Cetak';
+            if (t === 'digital') return 'Digital Printing';
+            if (t === 'service_order') return 'Service Mesin';
+            return t.charAt(0).toUpperCase() + t.slice(1);
+        }
+
+        const hasDigital = types.includes('digital');
+        const hasServiceOrder = types.includes('service_order');
+        const hasService = types.includes('service') || types.includes('fotocopy');
+        const hasAtk = types.includes('atk');
+
+        if (hasDigital) return 'Digital Printing';
+        if (hasServiceOrder) return 'Service Mesin';
+        if (hasService && hasAtk) return 'Kasir + Cetak';
+        if (hasService) return 'Cetak';
+        if (hasAtk) return 'Kasir';
+        return 'Campuran';
+    };
+
     const handleConfirmPayment = async () => {
         if (isProcessingPayment) return;
         setIsProcessingPayment(true);
 
-        const finalTotal = total; // Already includes tax from useMemo
-        const paid = (paymentMethod === 'tunai' || paymentMethod === 'cicilan') 
-            ? (parseFloat(amountPaid) || 0) 
+        const finalTotal = total;
+        const paid = (paymentMethod === 'tunai' || paymentMethod === 'cicilan')
+            ? (parseFloat(amountPaid) || 0)
             : paymentMethod === 'pending' ? 0 : finalTotal;
         const customerName = getSelectedCustomerName();
 
@@ -659,33 +516,8 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
             invoiceNo: generateInvoice(),
             date: new Date().toISOString(),
             customerId: selectedCustomerId === 'manual' ? null : selectedCustomerId,
-            customerName: customerName,
-            type: (() => {
-                const types = cart.map(c => (c.type || '').toLowerCase());
-                const uniqueTypes = [...new Set(types)];
-
-                if (uniqueTypes.length === 1) {
-                    const t = uniqueTypes[0];
-                    if (t === 'atk') return 'Kasir';
-                    if (t === 'fotocopy' || t === 'service') return 'Cetak';
-                    if (t === 'digital') return 'Digital Printing';
-                    if (t === 'service_order') return 'Service Mesin';
-                    return t.charAt(0).toUpperCase() + t.slice(1);
-                }
-
-                // Mixed cart: find dominant type by priority
-                const hasDigital = types.includes('digital');
-                const hasServiceOrder = types.includes('service_order');
-                const hasService = types.includes('service') || types.includes('fotocopy');
-                const hasAtk = types.includes('atk');
-
-                if (hasDigital) return 'Digital Printing';
-                if (hasServiceOrder) return 'Service Mesin';
-                if (hasService && hasAtk) return 'Kasir + Cetak';
-                if (hasService) return 'Cetak';
-                if (hasAtk) return 'Kasir';
-                return 'Campuran';
-            })(),
+            customerName,
+            type: resolveCartType(),
             items: cart.map(item => ({
                 id: item.id,
                 name: item.name,
@@ -693,8 +525,10 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
                 price: item.sellPrice,
                 subtotal: item.sellPrice * item.quantity,
                 discount: item.discount || 0,
-                source: item.type === 'atk' ? 'atk' : 'fc',
+                source: (item.type === 'atk' || item.type === 'barang' || !item.type) ? 'atk' : 'fc',
                 type: item.type,
+                material_id: item.materialId || item.material_id || item.meta?.materialId || null,
+                material_qty: item.materialQty || item.material_qty || 1,
                 meta: item.meta
             })),
             subtotal,
@@ -702,18 +536,17 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
             discount: globalDiscount,
             total: finalTotal,
             paymentType: paymentMethod,
-            paid: paid,
+            paid,
             changeAmount: Math.max(0, paid - finalTotal),
             status: paymentMethod === 'pending' ? 'debt' : (paid < finalTotal ? 'debt' : 'paid'),
-            customerWa: customerWa, // Kirim WA ke backend
-            notes: transactionNotes // Simpan catatan transaksi
+            customerWa,
+            notes: transactionNotes
         };
 
         try {
             const res = await api.post('/transactions', transaction);
             transaction.id = res.data.id;
 
-            // Update local stock for display (physical products only)
             setProducts(prev => prev.map(p => {
                 const cartItem = cart.find(ci => ci.id === p.id);
                 if (cartItem && p.type !== 'fotocopy' && p.type !== 'service') {
@@ -731,7 +564,6 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
                 openCashDrawer();
             }
 
-            // Re-fetch transactions or just clear
             setCart([]);
             setGlobalDiscount(0);
             setTransactionNotes('');
@@ -747,38 +579,12 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
 
         const customerName = getSelectedCustomerName();
 
-        const total = subtotal - globalDiscount;
-
         const transaction = {
             invoiceNo: generateInvoice(),
             date: new Date().toISOString(),
             customerId: selectedCustomerId === 'manual' ? null : selectedCustomerId,
-            customerName: customerName,
-            type: (() => {
-                const types = cart.map(c => (c.type || '').toLowerCase());
-                const uniqueTypes = [...new Set(types)];
-
-                if (uniqueTypes.length === 1) {
-                    const t = uniqueTypes[0];
-                    if (t === 'atk') return 'Kasir';
-                    if (t === 'fotocopy' || t === 'service') return 'Cetak';
-                    if (t === 'digital') return 'Digital Printing';
-                    if (t === 'service_order') return 'Service Mesin';
-                    return t.charAt(0).toUpperCase() + t.slice(1);
-                }
-
-                const hasDigital = types.includes('digital');
-                const hasServiceOrder = types.includes('service_order');
-                const hasService = types.includes('service') || types.includes('fotocopy');
-                const hasAtk = types.includes('atk');
-
-                if (hasDigital) return 'Digital Printing';
-                if (hasServiceOrder) return 'Service Mesin';
-                if (hasService && hasAtk) return 'Kasir + Cetak';
-                if (hasService) return 'Cetak';
-                if (hasAtk) return 'Kasir';
-                return 'Campuran';
-            })(),
+            customerName,
+            type: resolveCartType(),
             items: cart.map(item => ({
                 id: item.id,
                 name: item.name,
@@ -786,18 +592,21 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
                 price: item.sellPrice,
                 subtotal: item.sellPrice * item.quantity,
                 discount: item.discount || 0,
-                source: item.type === 'atk' ? 'atk' : 'fc',
+                source: (item.type === 'atk' || item.type === 'barang' || !item.type) ? 'atk' : 'fc',
                 type: item.type,
+                material_id: item.materialId || item.material_id || item.meta?.materialId || null,
+                material_qty: item.materialQty || item.material_qty || 1,
                 meta: item.meta
             })),
             subtotal,
+            taxAmount,
             discount: globalDiscount,
             total,
             paymentType: 'pending',
             paid: 0,
             changeAmount: 0,
             status: 'pending',
-            customerWa: customerWa,
+            customerWa,
             notes: transactionNotes
         };
 
@@ -805,7 +614,6 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
             await api.post('/transactions', transaction);
             showToast('Transaksi disimpan sebagai Pending.', 'success');
 
-            // Update local stock for display (physical products only)
             setProducts(prev => prev.map(p => {
                 const cartItem = cart.find(ci => ci.id === p.id);
                 if (cartItem && p.type !== 'fotocopy' && p.type !== 'service') {
@@ -814,12 +622,9 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
                 return p;
             }));
 
-            // Clear cart
             setCart([]);
             setGlobalDiscount(0);
             setTransactionNotes('');
-
-            // Cleanup states
             setManualCustomerName('');
             setSelectedCustomerId('');
         } catch (error) {
@@ -842,16 +647,15 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
                 if (!isConfirmed) return;
             }
 
-            // Restore items
             const restoredCart = (trx.items || []).map(item => ({
-                id: item.productId || `restored-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+                id: item.productId || `restored-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
                 name: item.name,
                 sellPrice: item.price,
                 quantity: item.qty,
                 type: item.type || (item.source === 'atk' ? 'atk' : 'service'),
                 note: item.note || ''
             }));
-            
+
             setCart(restoredCart);
             setGlobalDiscount(trx.discount || 0);
             if (trx.customerId) {
@@ -862,32 +666,40 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
             }
             setTransactionNotes(trx.notes || '');
             if (trx.customerWa) setCustomerWa(trx.customerWa);
-            
-            // Delete the old pending transaction so it doesn't duplicate
+
             await api.delete(`/transactions/${trx.id}`);
-            
             showToast('Transaksi dipulihkan ke keranjang', 'success');
-            if (isMobile) setIsCartOpen(true);
         } catch (error) {
             console.error('Failed to restore pending transaction:', error);
             showToast('Gagal memulihkan transaksi pending', 'error');
         }
     };
 
-    // Keyboard Shortcuts
+    // Unified Keyboard Shortcuts (F1 - F12 + Escape)
     useKeyboardShortcuts({
-        'F1': () => setActiveServiceTab('fotocopy'),
-        'F2': () => setActiveServiceTab('jilid'),
-        'F3': () => setActiveServiceTab('print'),
-        'F5': () => searchInputRef.current?.focus(),
-        'F8': () => (user?.role === 'admin' || user?.role === 'pemilik') && openCashDrawer(),
-        'F9': () => (user?.role === 'admin' || user?.role === 'pemilik') && toggleDiscountModal(),
-        'F10': () => openPayment(),
-        'F12': () => saveQueue(),
+        'F1': () => setHelpModalOpen(prev => !prev),
+        'F2': () => {
+            searchInputRef.current?.focus();
+            searchInputRef.current?.select();
+        },
+        'F3': () => setCustomerModalOpen(true),
+        'F4': () => handleExitPos(),
+        'F5': () => setPendingModalOpen(true),
+        'F6': () => saveQueue(),
+        'F7': () => setCalculatorOpen(prev => !prev),
+        'F8': () => openCashDrawer(),
+        'F9': () => toggleDiscountModal(),
+        'F10': () => setRecapModalOpen(prev => !prev),
+        'F11': () => toggleFullScreen(),
+        'F12': () => openPayment(),
         'Escape': () => {
-            if (isPaymentModalOpen) closePaymentModal();
-            else if (isDiscountModalOpen) toggleDiscountModal();
+            if (isHelpModalOpen) setHelpModalOpen(false);
+            else if (isRecapModalOpen) setRecapModalOpen(false);
+            else if (isCalculatorOpen) setCalculatorOpen(false);
+            else if (isPendingModalOpen) setPendingModalOpen(false);
             else if (isCustomerModalOpen) setCustomerModalOpen(false);
+            else if (isDiscountModalOpen) setDiscountModalOpen(false);
+            else if (isPaymentModalOpen) closePaymentModal();
             else if (cart.length > 0) {
                 Swal.fire({
                     title: 'Batal Transaksi?',
@@ -915,536 +727,68 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
         },
     });
 
+    const hasOpenModal = Boolean(
+        isPaymentModalOpen ||
+        isDiscountModalOpen ||
+        isCustomerModalOpen ||
+        isCalculatorOpen ||
+        isPendingModalOpen ||
+        isHelpModalOpen ||
+        isRecapModalOpen
+    );
+
     return (
-        <div className="flex h-full w-full bg-slate-50 dark:bg-slate-950 overflow-hidden font-sans">
-            {/* Main Content Area */}
-            <main className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 relative">
-                {/* Unified Tab Navigation */}
-                <header className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 shadow-sm z-30 shrink-0">
-                    <div className="flex items-center gap-2 p-3 overflow-x-auto no-scrollbar">
-                        {[
-                            { id: 'retail', label: 'Retail ATK', icon: 'shopping_bag', key: 'F5', count: filteredProducts.length, roles: ['admin', 'kasir', 'operator', 'pemilik'] },
-                            { id: 'fotocopy', label: 'Fotocopy', icon: 'content_copy', key: 'F1', count: fotocopyPrices.length, roles: ['admin', 'kasir', 'operator', 'pemilik'] },
-                            { id: 'jilid', label: 'Jilid', icon: 'book', key: 'F2', count: bindingPrices.length, roles: ['admin', 'operator', 'pemilik'] },
-                            { id: 'print', label: 'Print', icon: 'print', key: 'F3', count: printPrices.length, roles: ['admin', 'operator', 'pemilik'] }
-                        ].filter(tab => !tab.roles || tab.roles.includes((user?.role || '').toLowerCase())).map((tab) => (
-                            <button
-                                key={tab.id}
-                                onClick={() => setActiveServiceTab(tab.id)}
-                                className={`flex items-center gap-2 md:gap-3 px-3 py-2.5 md:px-6 md:py-4 rounded-xl md:rounded-2xl font-black transition-all duration-300 whitespace-nowrap active:scale-95 shrink-0 ${activeServiceTab === tab.id
-                                    ? `bg-blue-600 text-white shadow-lg shadow-blue-500/30`
-                                    : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-100 dark:border-slate-800 shadow-sm'
-                                    }`}
-                            >
-                                <span className="material-symbols-outlined text-[18px] md:text-[20px]">{tab.icon}</span>
-                                <div className="flex flex-col items-start leading-none">
-                                    <span className="text-[9px] md:text-[10px] uppercase tracking-widest">{tab.label}</span>
-                                    <span className="text-[8px] md:text-[9px] font-black opacity-50 mt-0.5 md:mt-1 hidden sm:block">{tab.count} Items</span>
-                                </div>
-                                <span className="text-[9px] md:text-[10px] bg-black/10 px-1 md:px-1.5 py-0.5 rounded uppercase font-black opacity-50 ml-1 md:ml-2 hidden sm:inline">{tab.key}</span>
-                            </button>
-                        ))}
-                        {/* Action Buttons */}
-                        {(user?.role === 'admin' || user?.role === 'pemilik') && (
-                            <div className="flex items-center gap-2 ml-auto pr-2">
-                                <button
-                                    onClick={() => openCashDrawer()}
-                                    className="flex items-center gap-2 md:gap-3 px-3 py-2.5 md:px-6 md:py-4 rounded-xl md:rounded-2xl font-black transition-all duration-300 whitespace-nowrap active:scale-95 bg-amber-500 hover:bg-amber-600 text-white shadow-lg shadow-amber-500/30 shrink-0"
-                                    title="Buka Laci Kasir (F8)"
-                                >
-                                    <span className="material-symbols-outlined text-[18px] md:text-[20px]">inbox</span>
-                                    <div className="flex flex-col items-start leading-none">
-                                        <span className="text-[9px] md:text-[10px] uppercase tracking-widest">Buka Laci</span>
-                                        <span className="text-[8px] md:text-[9px] font-black opacity-70 mt-0.5 md:mt-1 hidden sm:block">Cash Drawer</span>
-                                    </div>
-                                    <span className="text-[9px] md:text-[10px] bg-black/20 px-1 md:px-1.5 py-0.5 rounded uppercase font-black opacity-70 ml-1 md:ml-2 hidden sm:inline">F8</span>
-                                </button>
-                            </div>
-                        )}
-                    </div>
-                </header>
+        <div className="flex h-full w-full bg-slate-100 dark:bg-slate-950 overflow-hidden font-pos">
+            <SupermarketPosView
+                products={products}
+                cart={cart}
+                addToCart={addToCart}
+                updateQty={updateQty}
+                removeFromCart={removeFromCart}
+                clearCart={() => {
+                    setCart([]);
+                    setGlobalDiscount(0);
+                }}
+                subtotal={subtotal}
+                globalDiscount={globalDiscount}
+                taxEnabled={taxEnabled}
+                setTaxEnabled={setTaxEnabled}
+                taxPercentage={taxPercentage}
+                setTaxPercentage={setTaxPercentage}
+                taxAmount={taxAmount}
+                finalTotal={total}
+                customerName={getSelectedCustomerName()}
+                printerName={printerSettings.printerName}
+                openPayment={openPayment}
+                saveQueue={saveQueue}
+                openCustomerModal={() => setCustomerModalOpen(true)}
+                openDiscountModal={toggleDiscountModal}
+                openPendingModal={() => setPendingModalOpen(true)}
+                openCalculator={() => setCalculatorOpen(prev => !prev)}
+                openCashDrawer={openCashDrawer}
+                openRecapModal={() => setRecapModalOpen(true)}
+                openHelpModal={() => setHelpModalOpen(true)}
+                user={user}
+                storeSettings={storeSettings}
+                onClose={handleExitPos}
+                searchInputRef={searchInputRef}
+                hasOpenModal={hasOpenModal}
+            />
 
-                {/* Content Section - Scrollable */}
-                <div className="flex-1 overflow-y-auto p-4 md:p-8 no-scrollbar scroll-smooth">
-                    {/* Retail ATK Tab */}
-                    {activeServiceTab === 'retail' && (
-                        <div className="space-y-6">
-                            {/* Search & Filter Bar */}
-                            <div className="flex flex-col lg:flex-row gap-4 items-center justify-between bg-white dark:bg-slate-900 p-4 border border-slate-200 dark:border-slate-800">
-                                <div className="relative flex-1 w-full">
-                                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
-                                    <input
-                                        type="text"
-                                        placeholder="Cari produk retail (Nama / SKU)..."
-                                        value={searchQuery}
-                                        onChange={(e) => setSearchQuery(e.target.value)}
-                                        className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none focus:border-blue-500 text-slate-800 dark:text-white font-bold transition-all"
-                                    />
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <select
-                                        value={selectedCategory}
-                                        onChange={(e) => setSelectedCategory(e.target.value)}
-                                        className="py-3 px-4 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-xs uppercase tracking-widest cursor-pointer outline-none focus:border-blue-500"
-                                    >
-                                        <option value="all">SEMUA KATEGORI</option>
-                                        {categories.map(cat => (
-                                            <option key={cat.id} value={cat.id}>{cat.name.toUpperCase()}</option>
-                                        ))}
-                                    </select>
-                                    <button onClick={() => fetchInitialData()} className="p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-blue-500 transition-all">
-                                        <RefreshCw size={20} className={isLoading ? 'animate-spin' : ''} />
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                                {filteredProducts.map((product) => (
-                                    <button
-                                        key={product.id}
-                                        onClick={() => addToCart(product)}
-                                        className="group bg-white dark:bg-slate-900 border-2 border-slate-50 dark:border-slate-800 rounded-[2.5rem] p-5 text-left transition-all hover:border-blue-500 hover:shadow-2xl hover:-translate-y-2 active:scale-[0.98] flex flex-col relative overflow-hidden"
-                                    >
-                                        <div className="absolute top-0 right-0 p-3 opacity-0 group-hover:opacity-10 transition-opacity">
-                                            <Package size={80} />
-                                        </div>
-                                        
-                                        <div className="flex justify-between items-start mb-4 relative z-10">
-                                            <div className="w-12 h-12 bg-slate-50 dark:bg-slate-800 rounded-2xl flex items-center justify-center group-hover:bg-blue-50 dark:group-hover:bg-blue-900/30 transition-colors overflow-hidden">
-                                                {product.image ? (
-                                                    <img 
-                                                        src={product.image.startsWith('http') ? product.image : (product.image.startsWith('/') ? `${API_HOST}${product.image}` : `${API_HOST}/${product.image}`)} 
-                                                        alt={product.name} 
-                                                        className="w-full h-full object-cover"
-                                                        onError={(e) => {
-                                                            e.target.onerror = null;
-                                                            e.target.src = '';
-                                                            e.target.parentElement.innerHTML = '<div class="w-full h-full flex items-center justify-center text-slate-300"><svg stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" height="24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="m7.5 4.27 9 5.15"></path><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.27 6.96 8.73 5.04 8.73-5.04"></path><path d="M12 22.08V12"></path></svg></div>';
-                                                        }}
-                                                    />
-                                                ) : (
-                                                    <Package size={24} className="text-slate-400 group-hover:text-blue-600 transition-colors" />
-                                                )}
-                                            </div>
-                                            <div className="flex flex-col items-end">
-                                                <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 group-hover:text-blue-600 transition-colors">
-                                                    {product.category || 'RETAIL'}
-                                                </div>
-                                                <div className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 rounded text-[9px] font-black text-slate-500 dark:text-slate-400">
-                                                    {product.sku || product.code || 'NO-SKU'}
-                                                </div>
-                                            </div>
-                                        </div>
-                                        
-                                        <div className="relative z-10 flex-1 flex flex-col">
-                                            <h3 
-                                                title={product.name}
-                                                className="text-base font-black text-slate-900 dark:text-white mb-4 line-clamp-4 uppercase tracking-tight leading-tight min-h-[4rem]"
-                                            >
-                                                {product.name}
-                                            </h3>
-                                            
-                                            <div className="mt-auto flex items-center justify-between">
-                                                <div className="flex flex-col">
-                                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Price</span>
-                                                    <span className="text-xl font-black text-slate-900 dark:text-white tracking-tighter">
-                                                        {formatRupiah(product.sellPrice || product.price)}
-                                                    </span>
-                                                </div>
-                                                <div className="w-10 h-10 bg-blue-600 text-white rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/20 group-hover:scale-110 transition-transform">
-                                                    <Plus size={20} />
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Fotocopy Tab */}
-                    {activeServiceTab === 'fotocopy' && (
-                        <div className="max-w-6xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
-                            <div className="bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 rounded-[2.5rem] overflow-hidden shadow-[0_20px_60px_-15px_rgba(0,0,0,0.1)] dark:shadow-none">
-                                <div className="flex flex-col lg:flex-row">
-                                    <div className="flex-1 p-8 md:p-12 space-y-10">
-                                        <div className="flex items-center gap-4">
-                                            <div className="w-16 h-16 bg-blue-600 rounded-3xl flex items-center justify-center text-white shadow-lg shadow-blue-500/40">
-                                                <RefreshCw size={32} />
-                                            </div>
-                                            <div>
-                                                <h2 className="text-4xl font-black text-slate-900 dark:text-white tracking-tighter uppercase leading-none">
-                                                    KONFIGURASI <span className="text-blue-600 block sm:inline">FOTOCOPY</span>
-                                                </h2>
-                                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mt-2">Pilih spesifikasi layanan Anda</p>
-                                            </div>
-                                        </div>
-                                        
-                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                                            <div className="space-y-4">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="w-1.5 h-6 bg-blue-600 rounded-full"></span>
-                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Ukuran Kertas</label>
-                                                </div>
-                                                <div className="grid grid-cols-1 gap-2">
-                                                    {['HVS A4', 'HVS F4', 'HVS A3'].map(size => (
-                                                        <button
-                                                            key={size}
-                                                            onClick={() => setFcConfig({...fcConfig, paper: size})}
-                                                            className={`px-6 py-4 text-sm font-black transition-all border-2 rounded-2xl flex items-center justify-between group ${fcConfig.paper === size ? 'bg-blue-600 border-blue-600 text-white shadow-lg shadow-blue-500/30' : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-blue-500'}`}
-                                                        >
-                                                            {size}
-                                                            <Package size={16} className={`${fcConfig.paper === size ? 'text-white' : 'text-slate-300 group-hover:text-blue-500'}`} />
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                            <div className="space-y-4">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="w-1.5 h-6 bg-slate-900 dark:bg-white rounded-full"></span>
-                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Warna & Sisi</label>
-                                                </div>
-                                                <div className="space-y-4">
-                                                    <div className="flex gap-2 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl">
-                                                        {['bw', 'color'].map(c => (
-                                                            <button
-                                                                key={c}
-                                                                onClick={() => setFcConfig({...fcConfig, color: c})}
-                                                                className={`flex-1 py-3 text-[10px] font-black transition-all rounded-xl uppercase tracking-widest ${fcConfig.color === c ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}`}
-                                                            >
-                                                                {c === 'bw' ? 'B/W' : 'Warna'}
-                                                            </button>
-                                                        ))}
-                                                    </div>
-                                                    <div className="grid grid-cols-2 gap-2">
-                                                        {['1', '2'].map(s => (
-                                                            <button
-                                                                key={s}
-                                                                onClick={() => setFcConfig({...fcConfig, side: s})}
-                                                                className={`py-3.5 text-[10px] font-black transition-all border-2 rounded-2xl uppercase tracking-widest ${fcConfig.side === s ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-lg' : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-600'}`}
-                                                            >
-                                                                {s === '1' ? '1 Sisi' : '2 Sisi'}
-                                                            </button>
-                                                        ))}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800">
-                                            <div className="flex items-center justify-between">
-                                                <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Kuantitas (Lembar)</label>
-                                                <span className="text-[10px] font-black text-blue-600 bg-blue-50 dark:bg-blue-900/30 px-2 py-1 rounded-lg">MASUKKAN ANGKA</span>
-                                            </div>
-                                            <input
-                                                type="number"
-                                                value={fcConfig.quantity}
-                                                onChange={(e) => setFcConfig({...fcConfig, quantity: parseInt(e.target.value) || 1})}
-                                                className="w-full px-8 py-6 bg-slate-50 dark:bg-slate-800/50 border-2 border-slate-100 dark:border-slate-700 rounded-[2rem] text-4xl font-black text-center focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all dark:text-white placeholder:text-slate-300"
-                                                placeholder="0"
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className="w-full lg:w-[400px] bg-gradient-to-br from-blue-700 to-indigo-900 p-12 flex flex-col items-center justify-center text-center space-y-8 relative overflow-hidden">
-                                        <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full -mr-32 -mt-32 blur-3xl"></div>
-                                        <div className="absolute bottom-0 left-0 w-64 h-64 bg-indigo-900/20 rounded-full -ml-32 -mb-32 blur-3xl"></div>
-                                        
-                                        <div className="relative space-y-2">
-                                            <div className="text-[11px] font-black text-blue-100 uppercase tracking-[0.4em] opacity-80">Estimasi Harga</div>
-                                            <div className="text-7xl font-black text-white tracking-tighter">
-                                                {formatRupiah(getFcUnitPrice(fcConfig.paper, fcConfig.color, fcConfig.side) * fcConfig.quantity)}
-                                            </div>
-                                            <div className="inline-block px-4 py-2 bg-white/10 backdrop-blur-md rounded-full text-[10px] font-black text-white uppercase tracking-widest mt-4">
-                                                {formatRupiah(getFcUnitPrice(fcConfig.paper, fcConfig.color, fcConfig.side))} / LEMBAR
-                                            </div>
-                                        </div>
-                                        
-                                        <button
-                                            onClick={() => addFotocopyToCart(fcConfig.paper, fcConfig.color, fcConfig.side, fcConfig.quantity)}
-                                            className="w-full py-6 bg-white hover:bg-slate-50 text-blue-600 font-black text-xl tracking-widest uppercase transition-all shadow-2xl shadow-black/20 active:scale-95 rounded-3xl flex items-center justify-center gap-3 group"
-                                        >
-                                            <ShoppingCart size={24} className="group-hover:rotate-12 transition-transform" />
-                                            TAMBAH
-                                        </button>
-                                        
-                                        <div className="flex items-center gap-2 text-[10px] font-black text-blue-100/40 uppercase tracking-widest">
-                                            <Info size={14} />
-                                            Harga dapat berubah sesuai kebijakan
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Jilid Tab */}
-                    {activeServiceTab === 'jilid' && (
-                        <div className="space-y-6">
-                            <h2 className="text-2xl font-black text-slate-800 dark:text-white tracking-tighter uppercase mb-8">
-                                LAYANAN <span className="text-blue-600">PENJILIDAN</span>
-                            </h2>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                                {bindingPrices.length > 0 ? bindingPrices.map((item) => (
-                                    <button
-                                        key={item.id}
-                                        onClick={() => addJilidToCart(item, 1)}
-                                        className="group bg-white dark:bg-slate-900 border-2 border-slate-50 dark:border-slate-800 p-6 text-left transition-all hover:border-blue-500 hover:shadow-2xl hover:-translate-y-2 active:scale-[0.98] relative rounded-[2rem] overflow-hidden"
-                                    >
-                                        <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                                            <Book size={64} />
-                                        </div>
-                                        <div className="flex flex-col h-full relative z-10">
-                                            <div className="w-14 h-14 bg-blue-50 dark:bg-blue-900/30 text-blue-600 rounded-2xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                                                <Book size={28} />
-                                            </div>
-                                            <h3 
-                                                title={item.name}
-                                                className="text-lg font-black text-slate-800 dark:text-white mb-2 uppercase tracking-tighter leading-tight line-clamp-3 min-h-[3rem]"
-                                            >
-                                                {item.name}
-                                            </h3>
-                                            <div className="mt-auto pt-4 flex items-center justify-between">
-                                                <div className="text-lg font-black text-blue-600 dark:text-blue-400">
-                                                    {formatRupiah(item.price)}
-                                                </div>
-                                                <div className="w-10 h-10 bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center rounded-xl opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0 transition-all">
-                                                    <Plus size={20} />
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </button>
-                                )) : (
-                                    <div className="col-span-full py-20 text-center text-slate-400 font-bold uppercase tracking-widest bg-white dark:bg-slate-900 border border-dashed border-slate-200 dark:border-slate-800">
-                                        Belum ada data harga jilid di pengaturan
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Print Tab */}
-                    {activeServiceTab === 'print' && (
-                        <div className="space-y-6">
-                            <h2 className="text-2xl font-black text-slate-800 dark:text-white tracking-tighter uppercase mb-8">
-                                JASA <span className="text-blue-600">PRINTING</span>
-                            </h2>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                                {printPrices.length > 0 ? printPrices.map((item) => (
-                                    <button
-                                        key={item.id}
-                                        onClick={() => addPrintToCart(item, 1)}
-                                        className="group bg-white dark:bg-slate-900 border-2 border-slate-50 dark:border-slate-800 p-6 text-left transition-all hover:border-emerald-500 hover:shadow-2xl hover:-translate-y-2 active:scale-[0.98] relative rounded-[2rem] overflow-hidden"
-                                    >
-                                        <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                                            <FiPrinter size={64} />
-                                        </div>
-                                        <div className="flex flex-col h-full relative z-10">
-                                            <div className="w-14 h-14 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 rounded-2xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                                                <FiPrinter size={28} />
-                                            </div>
-                                            <h3 
-                                                title={item.paper}
-                                                className="text-xl font-black text-slate-800 dark:text-white mb-1 uppercase tracking-tighter leading-tight line-clamp-2"
-                                            >
-                                                {item.paper}
-                                            </h3>
-                                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">{item.color === 'bw' ? 'HITAM PUTIH' : 'BERWARNA'}</p>
-                                            <p className="text-[10px] font-extrabold text-blue-500 uppercase tracking-widest mb-4">{item.side === '2' ? 'BOLAK-BALIK' : '1 SISI'}</p>
-                                            <div className="mt-auto pt-4 flex items-center justify-between border-t border-slate-50 dark:border-slate-800">
-                                                <div className="text-lg font-black text-emerald-600 dark:text-emerald-400">
-                                                    {formatRupiah(item.price)}
-                                                </div>
-                                                <div className="w-10 h-10 bg-emerald-600 text-white flex items-center justify-center rounded-xl opacity-0 group-hover:opacity-100 translate-x-4 group-hover:translate-x-0 transition-all shadow-lg shadow-emerald-500/20">
-                                                    <Plus size={20} />
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </button>
-                                )) : (
-                                    <div className="col-span-full py-20 text-center text-slate-400 font-bold uppercase tracking-widest bg-white dark:bg-slate-900 border border-dashed border-slate-200 dark:border-slate-800">
-                                        Belum ada data harga print di pengaturan
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    )}
-
-
-                </div>
-
-                {/* Bottom Bar */}
-                <footer className="h-auto md:h-14 bg-white dark:bg-slate-900 border-t-2 border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between px-3 md:px-8 py-2 md:py-0 gap-2 z-30 shrink-0">
-                    <div className="flex items-center gap-3 md:gap-8 text-[8px] md:text-[9px] font-black text-slate-500 tracking-[0.15em] md:tracking-[0.2em] flex-wrap">
-                        <div className="flex items-center gap-2">
-                            <div className="size-2 bg-emerald-500 rounded-full animate-pulse"></div>
-                            SERVER READY
-                        </div>
-                        <div className="flex items-center gap-3 md:gap-6 opacity-60">
-                            <span>F1 FOTOCOPY</span>
-                            <span>F3 PRINT</span>
-                            <span>F5 RETAIL</span>
-                            <span>F10 BAYAR</span>
-                            <span className="text-blue-400">F11 LAYAR PENUH</span>
-                        </div>
-                    </div>
-                    <div className="text-[8px] md:text-[9px] font-black text-blue-600 uppercase italic tracking-[0.2em] md:tracking-[0.3em] opacity-80">
-                        Integrated POS v3.0
-                    </div>
-                </footer>
-            </main>
-
-            {/* Right Sidebar: Checkout */}
-            <aside className={`${isMobile ? (isCartOpen ? 'fixed inset-0 z-[100]' : 'hidden') : 'relative'} w-full lg:w-[380px] shrink-0 bg-white dark:bg-slate-900 flex flex-col h-full shadow-[-20px_0_80px_rgba(0,0,0,0.1)] z-40 border-l-2 border-slate-100 dark:border-slate-800`}>
-                <div className="p-8 pb-6 border-b border-slate-100 dark:border-slate-800 relative">
-                    {isMobile && (
-                        <button 
-                            onClick={() => setIsCartOpen(false)}
-                            className="absolute top-6 right-6 p-2 text-slate-400 hover:text-slate-600 transition-colors"
-                        >
-                            <X size={24} />
-                        </button>
-                    )}
-                    <h2 className="text-3xl font-black text-slate-800 dark:text-white italic tracking-tighter mb-6">
-                        RINGKASAN <span className="text-blue-600">ORDER</span>
-                    </h2>
-                    <button
-                        onClick={() => setCustomerModalOpen(true)}
-                        className="w-full flex items-center gap-5 p-5 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-slate-800 rounded-[2.2rem] hover:border-blue-500 transition-all group"
-                    >
-                        <div className="w-14 h-14 bg-blue-100 dark:bg-blue-900/50 text-blue-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                            <User size={28} />
-                        </div>
-                        <div className="text-left flex-1">
-                            <div className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight">
-                                {selectedCustomerId === 'manual' ? manualCustomerName : (getSelectedCustomerName() || 'UMUM / PELANGGAN')}
-                            </div>
-                            <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest mt-1">Data Pelanggan</div>
-                        </div>
-                        <ChevronRight className="text-slate-300" size={24} />
-                    </button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-8 pt-6 space-y-5 custom-scrollbar">
-                    {cart.length === 0 ? (
-                        <div className="h-full flex flex-col items-center justify-center text-slate-300 dark:text-slate-700 p-12 text-center opacity-40">
-                            <ShoppingCart size={80} className="opacity-10 mb-6" />
-                            <h3 className="font-black text-2xl uppercase italic">Keranjang Kosong</h3>
-                        </div>
-                    ) : (
-                        cart.map((item, idx) => (
-                            <div key={idx} className="bg-slate-50 dark:bg-slate-950/50 p-6 rounded-[2.5rem] border border-transparent hover:border-blue-500/20 transition-all shadow-sm">
-                                <div className="flex justify-between items-start mb-4">
-                                    <div className="flex-1">
-                                        <h4 
-                                            title={item.name}
-                                            className="font-black text-slate-800 dark:text-white text-sm uppercase leading-tight break-words"
-                                        >
-                                            {item.name}
-                                        </h4>
-                                        <div className="flex items-center gap-3 mt-2">
-                                            <span className="text-[10px] font-bold text-slate-400">{formatRupiah(item.sellPrice)} x</span>
-                                            <input 
-                                                type="number" 
-                                                min="1"
-                                                value={item.quantity}
-                                                onChange={(e) => {
-                                                    const val = parseInt(e.target.value) || 0;
-                                                    updateQty(item.id, val, true);
-                                                }}
-                                                className="w-20 px-3 py-1.5 bg-white dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-800 rounded-xl text-xs font-black text-center focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 outline-none transition-all pro-max-shadow"
-                                            />
-                                        </div>
-                                    </div>
-                                    <button onClick={() => removeFromCart(idx)} className="text-slate-300 hover:text-red-500 transition-all">
-                                        <X size={20} />
-                                    </button>
-                                </div>
-                                <div className="text-right mb-3">
-                                    <div className="text-2xl font-black text-slate-800 dark:text-white tracking-tighter">{formatRupiah(item.sellPrice * item.quantity)}</div>
-                                </div>
-                                <input
-                                    type="text"
-                                    value={item.note || ''}
-                                    onChange={(e) => updateItemNote(item.id, e.target.value)}
-                                    placeholder="✏ Catatan item..."
-                                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 text-[11px] text-slate-500 dark:text-slate-400 focus:border-blue-500 outline-none transition-all placeholder:text-slate-300 dark:placeholder:text-slate-600"
-                                />
-                            </div>
-                        ))
-                    )}
-                </div>
-
-                <div className="p-8 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 shadow-[0_-40px_80px_rgba(0,0,0,0.06)] rounded-t-[3.5rem]">
-                    <div className="space-y-4 mb-8">
-                        <div className="flex justify-between items-center text-slate-500 font-black uppercase tracking-[0.2em] text-[9px]">
-                            <span>Subtotal</span>
-                            <span className="text-slate-900 dark:text-white">{formatRupiah(subtotal)}</span>
-                        </div>
-                        <div className="flex justify-between items-center text-blue-600 font-black uppercase tracking-[0.2em] text-[9px]">
-                            {(user?.role === 'admin' || user?.role === 'pemilik') ? (
-                                <button onClick={toggleDiscountModal} className="hover:underline">Diskon (F9)</button>
-                            ) : (
-                                <span>Diskon</span>
-                            )}
-                            <span>-{formatRupiah(globalDiscount)}</span>
-                        </div>
-                        <div className="flex justify-between items-end border-t-2 border-slate-100 dark:border-slate-800 pt-4">
-                            <div className="text-slate-500 font-black text-[10px] uppercase tracking-[0.4em]">Total Akhir</div>
-                            <div className="text-5xl font-black text-blue-700 dark:text-blue-500 tracking-tighter">{formatRupiah(subtotal - globalDiscount)}</div>
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-4 gap-3 mb-4">
-                        <button onClick={() => setCalculatorOpen(true)} className="p-3 bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 rounded-2xl font-black active:scale-90 transition-all flex flex-col items-center gap-1.5 border border-slate-100 dark:border-slate-700/50 hover:border-blue-400 hover:text-blue-500 group" title="Kalkulator">
-                            <Calculator size={18} className="group-hover:scale-110 transition-transform" />
-                            <span className="text-[7px] uppercase tracking-widest">Kalkulator</span>
-                        </button>
-                        <button onClick={() => setPendingModalOpen(true)} className="p-3 bg-amber-50 dark:bg-amber-900/10 text-amber-600 dark:text-amber-400 rounded-2xl font-black active:scale-90 transition-all flex flex-col items-center gap-1.5 border border-amber-100 dark:border-amber-800/30 hover:border-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/20 group relative" title="Pending / Hutang">
-                            <Clock size={18} className="group-hover:scale-110 transition-transform" />
-                            <span className="text-[7px] uppercase tracking-widest">Pending</span>
-                        </button>
-                        <button onClick={saveQueue} className="p-3 bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 rounded-2xl font-black active:scale-90 transition-all flex flex-col items-center gap-1.5 border border-slate-100 dark:border-slate-700/50 hover:border-blue-400 hover:text-blue-500 group" title="Simpan Pending (F12)">
-                            <Save size={18} className="group-hover:scale-110 transition-transform" />
-                            <span className="text-[7px] uppercase tracking-widest">Simpan</span>
-                        </button>
-                        <button onClick={openPayment} className="p-3 bg-blue-600 text-white rounded-2xl font-black active:scale-90 transition-all flex flex-col items-center gap-1.5 shadow-lg shadow-blue-500/20 hover:bg-blue-700 group" title="Bayar (F10)">
-                            <CreditCard size={18} className="group-hover:scale-110 transition-transform" />
-                            <span className="text-[7px] uppercase tracking-widest">Bayar</span>
-                        </button>
-                    </div>
-                </div>
-            </aside>
-
-            {/* Overlay for mobile cart */}
-            {
-                isMobile && isCartOpen && (
-                    <div
-                        className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 lg:hidden animate-in fade-in duration-300"
-                        onClick={() => setIsCartOpen(false)}
-                    />
-                )
-            }
-
-            {/* Float trigger for mobile cart inside `<main>` overlap or sticky at bottom if needed, currently placed in header */}
-            {
-                isMobile && cart.length > 0 && !isCartOpen && (
-                    <button onClick={() => { setIsCartOpen(true); }} className="fixed bottom-16 right-6 z-40 size-14 bg-primary text-white rounded-full shadow-2xl flex items-center justify-center text-2xl animate-bounce">
-                        <span className="material-symbols-outlined">shopping_cart_checkout</span>
-                        <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full size-6 flex items-center justify-center border-2 border-white">{cart.length}</span>
-                    </button>
-                )
-            }
-
-
-
-            {/* Modals from before */}
-            <Modal isOpen={isDiscountModalOpen} onClose={toggleDiscountModal} title="Input Diskon / Potongan">
-                <div className="space-y-6 pt-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
-                    <div className="flex flex-col gap-2">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Nominal Diskon (Rp)</label>
-                        <div className="relative group">
-                            <div className="absolute left-6 top-1/2 -translate-y-1/2 text-primary font-black text-3xl pointer-events-none group-focus-within:scale-110 transition-transform">Rp</div>
+            {/* Discount Modal */}
+            <Modal
+                isOpen={isDiscountModalOpen}
+                onClose={toggleDiscountModal}
+                title="Input Diskon / Potongan Nota"
+                subtitle="Potongan harga belanja total transaksi (F9)"
+                icon={<span className="material-symbols-outlined text-lg">percent</span>}
+                size="sm"
+            >
+                <div className="space-y-4">
+                    <div className="flex flex-col gap-1.5">
+                        <label className="text-xs font-bold text-sky-300 uppercase tracking-wider">Nominal Diskon (Rp)</label>
+                        <div className="relative">
+                            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-sky-400 font-pos font-black text-xl pointer-events-none">Rp</div>
                             <input
                                 type="text"
                                 value={globalDiscount !== '' ? Number(globalDiscount).toLocaleString('id-ID') : ''}
@@ -1452,37 +796,88 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
                                     const val = e.target.value.replace(/[^0-9]/g, '');
                                     setGlobalDiscount(Math.max(0, parseInt(val) || 0));
                                 }}
-                                className="w-full bg-white/50 dark:bg-slate-800/50 border-2 border-slate-100 dark:border-slate-800 rounded-2xl p-5 pl-24 text-4xl font-black text-primary focus:ring-4 focus:ring-primary/20 focus:border-primary outline-none pro-max-shadow"
+                                className="w-full bg-[#081120] border-2 border-blue-500/50 rounded-xl py-3 pl-14 pr-4 text-2xl font-pos font-black text-white focus:border-blue-400 outline-none tabular-nums shadow-inner"
                                 placeholder="0"
                                 autoFocus
                             />
                         </div>
                     </div>
-                    <div className="grid grid-cols-4 gap-3">
+                    <div className="grid grid-cols-4 gap-2">
                         {[500, 1000, 5000, 10000].map(v => (
-                            <button key={v} onClick={() => setGlobalDiscount(v)} className="py-3 border-2 border-slate-100 dark:border-slate-800 rounded-xl text-xs font-black text-slate-600 dark:text-slate-300 hover:border-primary hover:bg-primary/5 hover:text-primary transition-all pro-max-shadow">
+                            <button key={v} onClick={() => setGlobalDiscount(v)} className="py-2.5 bg-[#0f1d36] border border-slate-700 rounded-lg text-xs font-pos font-black text-slate-200 hover:border-blue-400 hover:bg-blue-900/40 hover:text-white transition-colors cursor-pointer">
                                 +{formatRupiah(v).replace('Rp ', '')}
                             </button>
                         ))}
                     </div>
-                    <button onClick={toggleDiscountModal} className="w-full py-5 bg-primary hover:brightness-110 text-white rounded-2xl font-black text-base mt-6 shadow-2xl shadow-primary/30 transition-all active:scale-[0.97] flex items-center justify-center gap-3">
-                        <span className="material-symbols-outlined">check_circle</span> Terapkan Diskon
+                    <button onClick={toggleDiscountModal} className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-pos font-black text-sm uppercase tracking-wider transition-all active:scale-[0.98] flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30 cursor-pointer">
+                        <span className="material-symbols-outlined text-lg">check_circle</span> Terapkan Diskon
                     </button>
                 </div>
             </Modal>
 
-            <Modal isOpen={isPaymentModalOpen} onClose={closePaymentModal} title={transactionComplete ? 'TRANSAKSI BERHASIL' : 'PROSES PEMBAYARAN'}>
+            <Modal
+                isOpen={isPaymentModalOpen}
+                onClose={closePaymentModal}
+                title={transactionComplete ? 'TRANSAKSI SELESAI & LUNAS' : 'PROSES PEMBAYARAN KASIR'}
+                subtitle={transactionComplete ? `Invoice #${transactionComplete.invoiceNo || 'TRX'} • Selesai Dicatat` : 'Pilih metode pembayaran & validasi penerimaan uang kasir'}
+                icon={<span className="material-symbols-outlined text-lg">{transactionComplete ? 'check_circle' : 'point_of_sale'}</span>}
+                badge={transactionComplete ? 'LUNAS' : undefined}
+                size="lg"
+                footer={!transactionComplete ? (
+                    <button
+                        type="button"
+                        onClick={handleConfirmPayment}
+                        disabled={isProcessingPayment || (paymentMethod === 'tunai' && Number(amountPaid) < total)}
+                        className="w-full h-11 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white rounded-xl font-pos font-black text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-2 active:scale-[0.99] cursor-pointer shadow-md disabled:cursor-not-allowed"
+                    >
+                        {isProcessingPayment ? (
+                            <>
+                                <div className="size-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                <span>Memproses Pembayaran...</span>
+                            </>
+                        ) : (
+                            <>
+                                <span className="material-symbols-outlined text-xl">check_circle</span>
+                                <span>
+                                    Proses Selesai ({paymentMethod === 'tunai' ? 'Enter' : 'Simpan Transaksi'})
+                                </span>
+                            </>
+                        )}
+                    </button>
+                ) : null}
+            >
                 {transactionComplete ? (
-                    <div className="flex flex-col items-center bg-slate-900/5 rounded-3xl overflow-hidden animate-in fade-in zoom-in-95 duration-500">
-                        <div className="w-full bg-emerald-500/10 p-10 flex flex-col items-center border-b border-emerald-500/10">
-                            <div className="size-24 bg-emerald-500 text-white rounded-full flex items-center justify-center shadow-2xl shadow-emerald-500/40 mb-6 animate-bounce">
-                                <FiCheckCircle size={48} />
+                    <div className="flex flex-col rounded-xl overflow-hidden font-sans space-y-3">
+                        {/* Compact Transaction Meta Strip (Cashier Ribbon) */}
+                        <div className="w-full p-3.5 bg-gradient-to-r from-[#0b4a8b] via-[#093e76] to-[#072f5c] text-white rounded-xl border border-blue-500/40 flex items-center justify-between gap-3 shadow-sm">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="size-10 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-400 flex items-center justify-center shrink-0">
+                                    <FiCheckCircle size={20} />
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-xs font-pos font-black text-sky-200">
+                                            #{transactionComplete.invoiceNo || 'TRX'}
+                                        </span>
+                                        <span className="px-1.5 py-0.2 rounded text-[9px] font-pos font-black uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                            LUNAS
+                                        </span>
+                                    </div>
+                                    <p className="text-[11px] font-semibold text-slate-200 truncate mt-0.5">
+                                        Pelanggan: <strong className="text-white">{transactionComplete.customerName || 'Umum'}</strong> • Metode: <strong className="text-sky-300">{(transactionComplete.paymentType || 'TUNAI').toUpperCase()}</strong>
+                                    </p>
+                                </div>
                             </div>
-                            <h3 className="text-3xl font-black text-slate-800 dark:text-white uppercase tracking-tighter">Berhasil!</h3>
-                            <p className="text-emerald-500 font-black text-xs tracking-[0.3em] mt-2 uppercase">Pembayaran Diterima</p>
+                            <div className="text-right shrink-0">
+                                <span className="text-[10px] font-bold text-sky-200 uppercase tracking-wider block">Total Tagihan</span>
+                                <span className="text-xl sm:text-2xl font-pos font-black text-white tabular-nums">
+                                    {formatRupiah(transactionComplete.total || 0)}
+                                </span>
+                            </div>
                         </div>
 
-                        <div className="w-full p-8 max-h-[50vh] overflow-y-auto custom-scrollbar bg-white/50 dark:bg-slate-950/30">
+                        {/* Receipt Container */}
+                        <div className="w-full p-3 max-h-[38vh] overflow-y-auto custom-scrollbar bg-slate-100 dark:bg-slate-950/60 rounded-xl border border-slate-200 dark:border-slate-800 flex justify-center">
                             <ReceiptProMax
                                 receiptData={transactionComplete}
                                 printSettings={printerSettings}
@@ -1491,254 +886,540 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
                             />
                         </div>
 
-                        <div className="w-full p-8 bg-slate-50/80 dark:bg-slate-900/80 border-t border-white dark:border-slate-800 flex flex-wrap gap-4">
+                        {/* Action Buttons Bar */}
+                        <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                             <button
+                                type="button"
                                 onClick={() => handleDirectPrint(transactionComplete)}
-                                className="flex-1 min-w-[140px] py-5 bg-white/50 dark:bg-slate-800/50 text-slate-700 dark:text-white border-2 border-white dark:border-slate-700 rounded-2xl font-black uppercase tracking-widest text-xs flex items-center justify-center gap-3 hover:bg-white transition-all active:scale-[0.97] pro-max-shadow"
+                                className="py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-pos font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 shadow-md shadow-blue-600/30 transition-all cursor-pointer active:scale-[0.99]"
                             >
-                                <FiPrinter size={18} /> Cetak Nota
+                                <FiPrinter size={15} /> Cetak Nota (Enter)
                             </button>
                             <button
+                                type="button"
                                 onClick={() => handleSendWhatsApp(transactionComplete)}
-                                className="flex-1 min-w-[140px] py-5 bg-emerald-500 text-white border-none rounded-2xl font-black uppercase tracking-widest text-xs flex items-center justify-center gap-3 shadow-xl shadow-emerald-500/20 hover:brightness-110 transition-all active:scale-[0.97]"
+                                className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-pos font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 shadow-md shadow-emerald-600/30 transition-all cursor-pointer active:scale-[0.99]"
                             >
-                                <FiMessageCircle size={18} /> Kirim WA
+                                <FiMessageCircle size={15} /> Kirim WA
                             </button>
                             <button
+                                type="button"
                                 onClick={closePaymentModal}
-                                className="w-full py-5 bg-primary text-white border-none rounded-2xl font-black uppercase tracking-widest text-xs flex items-center justify-center gap-3 shadow-2xl shadow-primary/30 hover:brightness-110 transition-all active:scale-[0.97]"
+                                className="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl font-pos font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
                             >
-                                <FiPlus size={18} /> Transaksi Baru
+                                <FiPlus size={15} /> Transaksi Baru (Esc)
                             </button>
                         </div>
                     </div>
                 ) : (
-                    <div className="space-y-8 pt-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
-                        <div className="bg-primary/[0.03] dark:bg-primary/[0.02] p-8 rounded-[2.5rem] border-2 border-primary/10 flex flex-col items-center text-center pro-max-shadow">
-                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-[0.4em] mb-3">Total Tagihan {taxEnabled ? '(Inc. Pajak)' : ''}</span>
-                            <span className="text-5xl font-black text-primary tracking-tighter">{formatRupiah(total)}</span>
-                        </div>
-
-                        <div className="bg-blue-500/[0.03] dark:bg-blue-500/[0.02] p-6 rounded-[2rem] border-2 border-blue-500/10 pro-max-shadow">
-                            <label className="text-[10px] font-black text-blue-500 uppercase tracking-[0.3em] block mb-4 ml-1">Kirim Nota via WhatsApp (Opsional)</label>
-                            <div className="flex gap-3">
-                                <div className="relative group flex-1">
-                                    <span className="absolute left-5 top-1/2 -translate-y-1/2 text-blue-500 text-xl flex items-center group-focus-within:scale-110 transition-transform">
-                                        <FiMessageCircle size={22} />
-                                    </span>
-                                    <input
-                                        type="text"
-                                        value={customerWa}
-                                        onChange={e => setCustomerWa(e.target.value.replace(/[^0-9]/g, ''))}
-                                        placeholder="Contoh: 08123456789"
-                                        className="w-full pl-14 pr-6 py-4 rounded-2xl border-2 border-white dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 text-lg font-black transition-all outline-none pro-max-shadow"
-                                    />
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start font-sans">
+                        {/* LEFT COLUMN (5 COLS): RINGKASAN TAGIHAN & METODE */}
+                        <div className="md:col-span-5 space-y-3">
+                            {/* Total Tagihan Card */}
+                            <div className="p-3.5 rounded-xl bg-gradient-to-br from-[#0c2340] to-[#071628] border-2 border-blue-500/40 shadow-md">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                                    Total Tagihan {taxEnabled ? '(Inc. PPN)' : ''}
                                 </div>
-                                <button
-                                    onClick={() => handleSendWhatsApp({
-                                        customerName: getSelectedCustomerName(),
-                                        invoiceNo: 'DRAFT-' + Date.now().toString().slice(-4),
-                                        date: new Date().toISOString(),
-                                        total: total,
-                                        status: 'Estimasi',
-                                        items: cart
-                                    })}
-                                    className="px-6 bg-emerald-500 text-white rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-500/20 active:scale-95 transition-all hover:brightness-110"
-                                    title="Kirim Pesan Sekarang"
-                                >
-                                    <FiMessageCircle size={20} />
-                                </button>
-                            </div>
-                            <p className="text-[10px] text-slate-400 mt-3 italic font-bold ml-1 flex items-center gap-2">
-                                <span className="size-1 bg-blue-400 rounded-full animate-pulse"></span>
-                                Nota akan dikirim otomatis setelah transaksi selesai
-                            </p>
-                        </div>
-
-                        <div className="space-y-4">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] ml-1">Pilih Metode Pembayaran</label>
-                            <div className="grid grid-cols-4 gap-3">
-                                {[
-                                    { id: 'tunai', icon: 'payments', label: 'Tunai' },
-                                    { id: 'transfer', icon: 'account_balance', label: 'Transfer' },
-                                    { id: 'qris', icon: 'qr_code_scanner', label: 'QRIS' },
-                                    { id: 'cicilan', icon: 'handshake', label: 'Cicilan' },
-                                    { id: 'pending', icon: 'schedule', label: 'Tunda' }
-                                ].map(m => (
-                                    <button
-                                        key={m.id}
-                                        onClick={() => setPaymentMethod(m.id)}
-                                        className={`py-5 rounded-2xl border-2 flex flex-col items-center justify-center gap-2 transition-all pro-max-shadow ${paymentMethod === m.id ? (m.id === 'pending' || m.id === 'cicilan' ? 'bg-amber-500 text-white border-amber-500 shadow-xl shadow-amber-500/30' : 'bg-primary text-white border-primary shadow-xl shadow-primary/30') : 'bg-white/50 dark:bg-slate-900/50 border-white dark:border-slate-800 text-slate-500 hover:border-slate-300'}`}
-                                    >
-                                        <span className="material-symbols-outlined text-2xl">{m.icon}</span>
-                                        <span className="text-[10px] font-black uppercase tracking-widest">{m.label}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        {paymentMethod === 'cicilan' && (
-                            <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 bg-emerald-500/[0.05] border-2 border-emerald-500/20 rounded-[2rem] p-6 flex gap-4 items-start pro-max-shadow">
-                                <span className="material-symbols-outlined text-emerald-500 text-3xl">handshake</span>
-                                <div>
-                                    <p className="text-sm font-black text-emerald-600 uppercase tracking-tight">Metode Pembayaran Cicilan</p>
-                                    <p className="text-[11px] text-emerald-600/70 font-bold mt-1 leading-relaxed">Masukkan jumlah <b className="text-emerald-700">DP / Setoran Awal</b> di bawah. Sisa tagihan akan tercatat sebagai hutang pelanggan.</p>
+                                <div className="text-2xl sm:text-3xl font-pos font-black text-white tracking-tight mt-0.5 tabular-nums">
+                                    {formatRupiah(total)}
+                                </div>
+                                <div className="flex items-center justify-between text-[11px] text-slate-300 mt-1.5 pt-1.5 border-t border-blue-500/30">
+                                    <span>Pelanggan:</span>
+                                    <span className="font-bold text-sky-200 truncate">{getSelectedCustomerName()}</span>
                                 </div>
                             </div>
-                        )}
 
-                        {paymentMethod === 'pending' && (
-                            <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 bg-amber-500/[0.05] border-2 border-amber-500/20 rounded-[2rem] p-6 flex gap-4 items-start pro-max-shadow">
-                                <span className="material-symbols-outlined text-amber-500 text-3xl">info</span>
-                                <div>
-                                    <p className="text-sm font-black text-amber-600 uppercase tracking-tight">Transaksi Ditunda / Piutang</p>
-                                    <p className="text-[11px] text-amber-600/70 font-bold mt-1 leading-relaxed">Transaksi akan disimpan dengan status <b className="text-amber-700">Pending</b>. Pelanggan dapat melunasi nanti melalui riwayat transaksi.</p>
-                                </div>
-                            </div>
-                        )}
-
-                        {(paymentMethod === 'tunai' || paymentMethod === 'cicilan') && (
-                            <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-4">
-                                <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] ml-1">
-                                    {paymentMethod === 'cicilan' ? 'Setoran Awal / DP (Rp)' : 'Uang Diterima (Rp)'}
+                            {/* Pilih Metode Pembayaran */}
+                            <div>
+                                <label className="text-[11px] font-bold text-sky-300 uppercase tracking-wider block mb-1.5">
+                                    Metode Pembayaran
                                 </label>
-                                <div className="relative group">
-                                    <div className="absolute left-8 top-1/2 -translate-y-1/2 text-primary font-black text-3xl pointer-events-none group-focus-within:scale-110 transition-transform">Rp</div>
-                                    <input
-                                        type="text"
-                                        value={amountPaid !== '' ? Number(amountPaid).toLocaleString('id-ID') : ''}
-                                        onChange={e => {
-                                            const val = e.target.value.replace(/[^0-9]/g, '');
-                                            setAmountPaid(val);
-                                        }}
-                                        className="w-full pl-24 pr-6 py-6 rounded-[2rem] border-2 border-white dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 focus:ring-4 focus:ring-primary/20 focus:border-primary text-4xl font-black text-slate-800 dark:text-white transition-all outline-none pro-max-shadow"
-                                        placeholder="0"
-                                        autoFocus
-                                    />
-                                    <div className="absolute right-6 top-1/2 -translate-y-1/2 text-slate-300 font-black italic text-xl uppercase tracking-widest pointer-events-none opacity-20">
-                                        {paymentMethod === 'cicilan' ? 'DP Amount' : 'Cash Amount'}
-                                    </div>
+                                <div className="grid grid-cols-5 gap-1.5">
+                                    {[
+                                        { id: 'tunai', icon: 'payments', label: 'Tunai' },
+                                        { id: 'transfer', icon: 'account_balance', label: 'Transfer' },
+                                        { id: 'qris', icon: 'qr_code_scanner', label: 'QRIS' },
+                                        { id: 'cicilan', icon: 'handshake', label: 'Cicilan' },
+                                        { id: 'pending', icon: 'schedule', label: 'Tunda' }
+                                    ].map(m => {
+                                        const isActive = paymentMethod === m.id;
+                                        const isSpecial = m.id === 'pending' || m.id === 'cicilan';
+                                        return (
+                                            <button
+                                                key={m.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setPaymentMethod(m.id);
+                                                    if (m.id === 'tunai' && (!amountPaid || Number(amountPaid) === 0)) {
+                                                        setAmountPaid(String(total));
+                                                    }
+                                                }}
+                                                className={`py-2 px-1 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                                                    isActive
+                                                        ? (isSpecial
+                                                            ? 'bg-amber-500 text-white border-amber-400 shadow-md ring-2 ring-amber-500/30'
+                                                            : 'bg-blue-600 text-white border-blue-400 shadow-md ring-2 ring-blue-500/30')
+                                                        : 'bg-[#0f1d36] border-slate-700 text-slate-300 hover:border-blue-400 hover:text-white hover:bg-blue-950/40'
+                                                }`}
+                                            >
+                                                <span className="material-symbols-outlined text-lg leading-none">{m.icon}</span>
+                                                <span className="text-[10px] font-bold uppercase tracking-wider">{m.label}</span>
+                                            </button>
+                                        );
+                                    })}
                                 </div>
-                                <div className="grid grid-cols-4 gap-3">
-                                    {[50000, 100000, 150000, total].map((v, i) => (
-                                        <button key={i} onClick={() => setAmountPaid(v)} className="py-3 rounded-xl border-2 border-slate-100 dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 text-[11px] font-black text-slate-600 dark:text-slate-300 hover:border-primary hover:text-primary transition-all pro-max-shadow">
-                                            {formatRupiah(v).replace('Rp ', '')}
-                                        </button>
-                                    ))}
-                                </div>
-                                {Number(amountPaid) >= total && (
-                                    <div className="mt-6 p-6 rounded-[2rem] bg-emerald-500/[0.05] border-2 border-emerald-500/20 flex justify-between items-center pro-max-shadow">
-                                        <div className="flex flex-col gap-1">
-                                            <span className="text-[10px] font-black text-emerald-500 uppercase tracking-[0.4em]">Kembalian</span>
-                                            <span className="text-3xl font-black text-emerald-600 tracking-tighter">{formatRupiah(Number(amountPaid) - total)}</span>
-                                        </div>
-                                        <div className="size-14 rounded-full bg-emerald-500 text-white flex items-center justify-center pro-max-shadow">
-                                            <span className="material-symbols-outlined text-3xl">change_circle</span>
-                                        </div>
-                                    </div>
-                                )}
                             </div>
-                        )}
 
-                        {/* Transaction Notes Form */}
-                        <div className="bg-slate-500/[0.03] dark:bg-slate-500/[0.02] p-6 rounded-[2rem] border-2 border-slate-100 dark:border-slate-800 pro-max-shadow mt-4">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] block mb-4 ml-1">Keterangan / Catatan Transaksi</label>
-                            <textarea
-                                value={transactionNotes}
-                                onChange={e => setTransactionNotes(e.target.value)}
-                                placeholder="Contoh: Ambil besok, Kertas doff, dll..."
-                                className="w-full px-6 py-4 rounded-2xl border-2 border-white dark:border-slate-800 bg-white dark:bg-slate-900 focus:ring-4 focus:ring-primary/20 focus:border-primary text-sm font-bold transition-all outline-none pro-max-shadow min-h-[100px] resize-none"
-                            />
+                            {/* Kirim Nota via WA */}
+                            <div>
+                                <label className="text-[11px] font-bold text-sky-300 uppercase tracking-wider block mb-1">
+                                    Kirim Nota WhatsApp (Opsional)
+                                </label>
+                                <div className="flex gap-1.5">
+                                    <div className="relative flex-1">
+                                        <FiMessageCircle size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-emerald-400 pointer-events-none" />
+                                        <input
+                                            type="text"
+                                            value={customerWa}
+                                            onChange={e => setCustomerWa(e.target.value.replace(/[^0-9]/g, ''))}
+                                            placeholder="08xxxxxxxxxx"
+                                            className="w-full h-9 pl-8 pr-2.5 rounded-lg border border-slate-700 bg-[#060d18] text-white focus:border-blue-400 text-xs font-medium outline-none"
+                                        />
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleSendWhatsApp({
+                                            customerName: getSelectedCustomerName(),
+                                            invoiceNo: 'DRAFT-' + Date.now().toString().slice(-4),
+                                            date: new Date().toISOString(),
+                                            total,
+                                            status: 'Estimasi',
+                                            items: cart
+                                        })}
+                                        className="h-9 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center justify-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer shrink-0 shadow-sm"
+                                        title="Kirim Nota via WA Sekarang"
+                                    >
+                                        <FiMessageCircle size={13} />
+                                        <span>Kirim</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Catatan Transaksi */}
+                            <div>
+                                <label className="text-[11px] font-bold text-sky-300 uppercase tracking-wider block mb-1">
+                                    Catatan Transaksi (Opsional)
+                                </label>
+                                <textarea
+                                    value={transactionNotes}
+                                    onChange={e => setTransactionNotes(e.target.value)}
+                                    placeholder="Contoh: Ambil besok, Kertas doff..."
+                                    rows={2}
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-700 bg-[#060d18] text-white focus:border-blue-400 text-xs font-medium outline-none resize-none"
+                                />
+                            </div>
                         </div>
 
-                        <button
-                            onClick={handleConfirmPayment}
-                            disabled={isProcessingPayment || (paymentMethod === 'tunai' && Number(amountPaid) < total)}
-                            className="w-full py-6 bg-primary disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-[2rem] font-black text-lg uppercase tracking-widest shadow-2xl shadow-primary/30 hover:brightness-110 transition-all flex items-center justify-center gap-4 active:scale-[0.97]"
-                        >
-                            {isProcessingPayment ? (
-                                <>
-                                    <div className="size-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                                    Memproses...
-                                </>
+                        {/* RIGHT COLUMN (7 COLS): INPUT UANG DITERIMA & KEMBALIAN */}
+                        <div className="md:col-span-7 flex flex-col justify-between space-y-3">
+                            {(paymentMethod === 'tunai' || paymentMethod === 'cicilan') ? (
+                                <div className="space-y-3">
+                                    <div>
+                                        <div className="flex items-center justify-between mb-1.5">
+                                            <label className="text-[11px] font-bold text-sky-300 uppercase tracking-wider">
+                                                {paymentMethod === 'cicilan' ? 'Uang Masuk / DP (Rp)' : 'Uang Diterima (Rp)'}
+                                            </label>
+                                            {amountPaid !== '' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setAmountPaid('')}
+                                                    className="text-[11px] font-bold text-rose-400 hover:text-rose-300 underline cursor-pointer"
+                                                >
+                                                    Reset / Kosongkan
+                                                </button>
+                                            )}
+                                        </div>
+                                        <div className="relative">
+                                            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sky-400 font-pos font-black text-xl pointer-events-none">
+                                                Rp
+                                            </span>
+                                            <input
+                                                type="text"
+                                                value={amountPaid !== '' ? Number(amountPaid).toLocaleString('id-ID') : ''}
+                                                onChange={e => {
+                                                    const val = e.target.value.replace(/[^0-9]/g, '');
+                                                    setAmountPaid(val);
+                                                }}
+                                                onKeyDown={e => {
+                                                    if (e.key === 'Enter') {
+                                                        e.preventDefault();
+                                                        if (paymentMethod === 'tunai' && Number(amountPaid) >= total) {
+                                                            handleConfirmPayment();
+                                                        } else if (paymentMethod === 'cicilan') {
+                                                            handleConfirmPayment();
+                                                        }
+                                                    }
+                                                }}
+                                                className="w-full h-12 pl-12 pr-4 rounded-xl border-2 border-blue-500/60 focus:border-blue-400 bg-[#060d18] focus:ring-4 focus:ring-blue-500/20 text-2xl font-pos font-black text-white transition-all outline-none tabular-nums shadow-inner"
+                                                placeholder="0"
+                                                autoFocus
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Quick Cash Presets */}
+                                    <div>
+                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                                            Pilihan Cepat Nominal:
+                                        </span>
+                                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                                            {quickCashOptions.map((v, i) => {
+                                                const isExact = v === total;
+                                                const isCurrent = Number(amountPaid) === v;
+                                                return (
+                                                    <button
+                                                        key={i}
+                                                        type="button"
+                                                        onClick={() => setAmountPaid(String(v))}
+                                                        className={`py-2 px-1 rounded-lg border text-xs font-pos font-black transition-colors cursor-pointer text-center ${
+                                                            isCurrent
+                                                                ? 'bg-blue-600 text-white border-blue-400 shadow-md ring-2 ring-blue-500/30'
+                                                                : isExact
+                                                                    ? 'bg-blue-950/60 border-blue-500/50 text-sky-300 hover:bg-blue-900/60'
+                                                                    : 'bg-[#0f1d36] border-slate-700 text-slate-200 hover:border-blue-400 hover:bg-blue-950/40 hover:text-white'
+                                                        }`}
+                                                    >
+                                                        <span className="block text-[9px] font-sans font-medium opacity-80 uppercase leading-none">
+                                                            {isExact ? 'Uang Pas' : 'Pecahan'}
+                                                        </span>
+                                                        <span className="mt-0.5 block">{formatRupiah(v).replace('Rp ', '')}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {/* Kembalian / Sisa Hutang Card */}
+                                    {Number(amountPaid) >= total ? (
+                                        <div className="p-3.5 rounded-xl bg-emerald-950/50 border-2 border-emerald-500/50 flex items-center justify-between shadow-sm">
+                                            <div>
+                                                <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300 uppercase tracking-wider">
+                                                    <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
+                                                    {Number(amountPaid) === total ? 'Uang Pas (Tanpa Kembalian)' : 'Kembalian Kasir'}
+                                                </div>
+                                                <div className="text-[11px] text-emerald-300/80 mt-0.5 font-medium">
+                                                    Siap cetak nota &amp; buka laci kasir
+                                                </div>
+                                            </div>
+                                            <div className="text-2xl sm:text-3xl font-pos font-black text-emerald-400 tabular-nums">
+                                                {formatRupiah(Number(amountPaid) - total)}
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="p-3.5 rounded-xl bg-amber-950/40 border border-amber-600/50 flex items-center justify-between shadow-sm">
+                                            <div>
+                                                <div className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                                                    {paymentMethod === 'cicilan' ? 'Sisa Tagihan (Piutang)' : 'Uang Masih Kurang'}
+                                                </div>
+                                                <div className="text-[11px] text-amber-300/80 mt-0.5">
+                                                    {paymentMethod === 'cicilan' ? 'Akan dicatat pada buku piutang pelanggan' : 'Masukkan nominal mencukupi untuk bayar tunai'}
+                                                </div>
+                                            </div>
+                                            <div className="text-xl sm:text-2xl font-pos font-black text-amber-400 tabular-nums">
+                                                {formatRupiah(total - Number(amountPaid || 0))}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            ) : paymentMethod === 'transfer' || paymentMethod === 'qris' ? (
+                                <div className="h-full flex flex-col justify-center items-center p-6 text-center rounded-xl bg-[#0a1526] border border-blue-500/30 min-h-[220px]">
+                                    <div className="size-16 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/30 mb-3">
+                                        <span className="material-symbols-outlined text-3xl">
+                                            {paymentMethod === 'qris' ? 'qr_code_scanner' : 'account_balance'}
+                                        </span>
+                                    </div>
+                                    <h4 className="text-base font-pos font-black text-white uppercase tracking-wider">
+                                        Pembayaran {paymentMethod.toUpperCase()}
+                                    </h4>
+                                    <p className="text-xs text-slate-300 max-w-sm mt-1">
+                                        Pastikan dana sebesar <strong className="text-sky-400 font-pos font-black">{formatRupiah(total)}</strong> sudah berhasil masuk ke rekening atau QRIS toko.
+                                    </p>
+                                    <div className="mt-4 px-3 py-1.5 rounded-lg bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 font-bold text-xs inline-flex items-center gap-1.5">
+                                        <FiCheckCircle size={14} />
+                                        Nominal Otomatis Lunas (Uang Pas)
+                                    </div>
+                                </div>
                             ) : (
-                                <>
-                                    <span className="material-symbols-outlined">task_alt</span> Proses Selesai
-                                </>
+                                <div className="h-full flex flex-col justify-center items-center p-6 text-center rounded-xl bg-[#0a1526] border border-amber-500/30 min-h-[220px]">
+                                    <div className="size-16 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-lg shadow-amber-500/30 mb-3">
+                                        <span className="material-symbols-outlined text-3xl">schedule</span>
+                                    </div>
+                                    <h4 className="text-base font-pos font-black text-amber-400 uppercase tracking-wider">
+                                        Simpan Transaksi Ditunda
+                                    </h4>
+                                    <p className="text-xs text-slate-300 max-w-sm mt-1">
+                                        Transaksi sebesar <strong className="font-pos font-black text-white">{formatRupiah(total)}</strong> akan disimpan sebagai transaksi tunda/pending dan dapat dipulihkan kemudian.
+                                    </p>
+                                </div>
                             )}
-                        </button>
+                        </div>
                     </div>
                 )}
             </Modal>
 
             {/* Customer Selection Modal */}
-            <Modal isOpen={isCustomerModalOpen} onClose={() => setCustomerModalOpen(false)} title="Pilih Data Pelanggan">
-                <div className="flex flex-col h-[65vh] md:h-[550px] animate-in fade-in slide-in-from-bottom-4 duration-300">
-                    <div className="px-1 py-6 border-b border-slate-100 dark:border-slate-800 shrink-0">
-                        <div className="relative group">
-                            <FiSearch className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors" />
+            <Modal
+                isOpen={isCustomerModalOpen}
+                onClose={() => setCustomerModalOpen(false)}
+                title="PILIH DATA PELANGGAN"
+                subtitle="Pilih pelanggan terdaftar atau buat transaksi baru (F3)"
+                icon={<span className="material-symbols-outlined text-lg">group</span>}
+                badge={`${customers.length} Terdaftar`}
+                size="lg"
+            >
+                <div className="flex flex-col h-[70vh] max-h-[560px] font-sans">
+                    {/* Top Search & Filter Bar */}
+                    <div className="pb-3 border-b border-blue-500/20 shrink-0 space-y-2.5">
+                        <div className="relative">
+                            <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sky-400" size={16} />
                             <input
                                 type="text"
-                                placeholder="Cari nama atau telepon pelanggan..."
+                                placeholder="Cari nama, no. telepon, instansi, atau alamat pelanggan..."
                                 value={customerSearch}
                                 onChange={e => setCustomerSearch(e.target.value)}
-                                className="w-full pl-14 pr-6 py-4 rounded-2xl border-2 border-slate-100 dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 focus:ring-4 focus:ring-primary/20 focus:border-primary outline-none text-sm font-black transition-all pro-max-shadow"
+                                className="w-full h-11 pl-10 pr-9 rounded-xl border border-slate-700 bg-[#060d18] focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 outline-none text-xs font-bold transition-all text-white placeholder:text-slate-500"
                                 autoFocus
                             />
-                        </div>
-                    </div>
-
-                    <div className="flex-1 overflow-y-auto p-1 space-y-3 py-6 custom-scrollbar">
-                        {/* Option: Default / Umum */}
-                        <div
-                            onClick={() => { setSelectedCustomerId(''); setCustomerModalOpen(false); }}
-                            className={`p-5 rounded-[1.8rem] border-2 cursor-pointer transition-all flex items-center gap-5 pro-max-shadow ${selectedCustomerId === '' ? 'border-primary bg-primary/[0.03]' : 'border-white dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 hover:border-primary/30'}`}
-                        >
-                            <div className={`w-12 h-12 rounded-full flex items-center justify-center transition-all ${selectedCustomerId === '' ? 'bg-primary text-white shadow-lg shadow-primary/30' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
-                                <FiUserCheck size={24} />
-                            </div>
-                            <div className="flex-1">
-                                <h4 className="font-black text-slate-800 dark:text-white uppercase tracking-tighter">Umum / Tanpa Nama</h4>
-                                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Transaksi anonim (default)</p>
-                            </div>
-                            {selectedCustomerId === '' && <FiCheckCircle size={24} className="text-primary" />}
-                        </div>
-
-                        {/* Customer List */}
-                        {customers
-                            .filter(c => (c.name || '').toLowerCase().includes(customerSearch.toLowerCase()) || (c.phone || '').includes(customerSearch))
-                            .map(c => (
-                                <div
-                                    key={c.id}
-                                    onClick={() => { setSelectedCustomerId(c.id); setCustomerModalOpen(false); }}
-                                    className={`p-5 rounded-[1.8rem] border-2 cursor-pointer transition-all flex items-center gap-5 pro-max-shadow ${selectedCustomerId === c.id ? 'border-primary bg-primary/[0.03]' : 'border-white dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 hover:border-primary/30'}`}
+                            {customerSearch && (
+                                <button
+                                    type="button"
+                                    onClick={() => setCustomerSearch('')}
+                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 rounded-md cursor-pointer"
                                 >
-                                    <div className={`w-12 h-12 rounded-full flex items-center justify-center font-black text-lg transition-all ${selectedCustomerId === c.id ? 'bg-primary text-white shadow-lg shadow-primary/30' : 'bg-primary/10 text-primary'}`}>
-                                        {c.name.charAt(0).toUpperCase()}
-                                    </div>
-                                    <div className="flex-1">
-                                        <h4 className="font-black text-slate-800 dark:text-white uppercase tracking-tighter">{c.name}</h4>
-                                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">{c.phone || c.email || 'Tanpa Kontak'}</p>
-                                    </div>
-                                    {selectedCustomerId === c.id && <FiCheckCircle size={24} className="text-primary shrink-0" />}
-                                </div>
-                            ))
-                        }
+                                    <FiX size={14} />
+                                </button>
+                            )}
+                        </div>
+
+                        {/* Category Filter Chips */}
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 text-xs">
+                            <button
+                                type="button"
+                                onClick={() => setCustomerCategoryFilter('all')}
+                                className={`px-3 py-1.5 rounded-lg font-pos font-black text-xs uppercase tracking-wider transition-colors shrink-0 cursor-pointer border ${
+                                    customerCategoryFilter === 'all'
+                                        ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                                        : 'bg-[#0f1d36] border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white'
+                                }`}
+                            >
+                                Semua ({customers.length})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setCustomerCategoryFilter('vip')}
+                                className={`px-3 py-1.5 rounded-lg font-pos font-black text-xs uppercase tracking-wider transition-colors shrink-0 cursor-pointer border ${
+                                    customerCategoryFilter === 'vip'
+                                        ? 'bg-amber-500 text-white border-amber-400 shadow-sm'
+                                        : 'bg-[#0f1d36] border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white'
+                                }`}
+                            >
+                                VIP / Member
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setCustomerCategoryFilter('corporate')}
+                                className={`px-3 py-1.5 rounded-lg font-pos font-black text-xs uppercase tracking-wider transition-colors shrink-0 cursor-pointer border ${
+                                    customerCategoryFilter === 'corporate'
+                                        ? 'bg-sky-600 text-white border-sky-400 shadow-sm'
+                                        : 'bg-[#0f1d36] border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white'
+                                }`}
+                            >
+                                Instansi / Sekolah
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setCustomerCategoryFilter('walkin')}
+                                className={`px-3 py-1.5 rounded-lg font-pos font-black text-xs uppercase tracking-wider transition-colors shrink-0 cursor-pointer border ${
+                                    customerCategoryFilter === 'walkin'
+                                        ? 'bg-slate-700 text-white border-slate-600 shadow-sm'
+                                        : 'bg-[#0f1d36] border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white'
+                                }`}
+                            >
+                                Reguler / Umum
+                            </button>
+                        </div>
                     </div>
 
-                    {/* Manual Override Action */}
-                    <div className="border-t-2 border-white dark:border-slate-800/50 pt-6 shrink-0 px-1 mt-2">
-                        <div className="p-5 bg-slate-500/[0.03] dark:bg-slate-500/[0.02] rounded-[2rem] border-2 border-slate-100 dark:border-slate-800 pro-max-shadow">
-                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mb-4 block ml-1">Input Nama Cepat (Sekali Pakai)</label>
-                            <div className="flex gap-3">
+                    {/* Customer Cards List */}
+                    <div className="flex-1 overflow-y-auto space-y-2.5 py-3 custom-scrollbar pr-1">
+                        {/* Pinned Default Option: Pelanggan Umum */}
+                        {customerCategoryFilter === 'all' && !customerSearch && (
+                            <div
+                                onClick={() => { setSelectedCustomerId(''); setCustomerModalOpen(false); }}
+                                className={`p-3 rounded-xl border-2 cursor-pointer transition-all flex items-center justify-between gap-3 ${
+                                    selectedCustomerId === ''
+                                        ? 'border-blue-500 bg-blue-950/60 shadow-md ring-1 ring-blue-500/30'
+                                        : 'border-slate-800 bg-[#0f1d36] hover:border-blue-400 hover:bg-blue-950/30'
+                                }`}
+                            >
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div className={`size-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
+                                        selectedCustomerId === '' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-sky-200'
+                                    }`}>
+                                        <FiUserCheck size={18} />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-2">
+                                            <h4 className="font-pos font-black text-xs text-white uppercase">
+                                                Pelanggan Umum (Tanpa Nama)
+                                            </h4>
+                                            <span className="px-2 py-0.5 rounded text-[10px] font-pos font-black uppercase bg-blue-600/25 text-sky-200 border border-blue-400/30">
+                                                Default Kasir
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-400 mt-0.5">
+                                            Transaksi cepat tanpa rekam piutang atau data kontak khusus
+                                        </p>
+                                    </div>
+                                </div>
+                                {selectedCustomerId === '' && (
+                                    <span className="size-6 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                        <FiCheckCircle size={14} />
+                                    </span>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Customer Grid (2 columns on tablet/desktop) */}
+                        {filteredCustomers.length > 0 ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {filteredCustomers.map(c => {
+                                    const isSelected = String(selectedCustomerId) === String(c.id);
+                                    const initials = (c.name || 'P')
+                                        .trim()
+                                        .split(/\s+/)
+                                        .map(w => w[0])
+                                        .filter(Boolean)
+                                        .slice(0, 2)
+                                        .join('')
+                                        .toUpperCase() || 'P';
+                                    const type = (c.type || 'walkin').toLowerCase();
+                                    const isVip = type === 'vip';
+                                    const isCorporate = type === 'corporate' || type === 'service';
+
+                                    return (
+                                        <div
+                                            key={c.id}
+                                            onClick={() => { setSelectedCustomerId(c.id); setCustomerModalOpen(false); }}
+                                            className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2.5 group ${
+                                                isSelected
+                                                    ? 'border-blue-500 bg-blue-950/60 shadow-md ring-1 ring-blue-500/30'
+                                                    : 'border-slate-800 bg-[#0f1d36] hover:border-blue-400 hover:bg-blue-950/40'
+                                            }`}
+                                        >
+                                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                                <div className={`size-10 rounded-xl flex items-center justify-center font-pos font-black text-xs shrink-0 shadow-xs border ${
+                                                    isSelected
+                                                        ? 'bg-blue-600 text-white border-blue-500'
+                                                        : isVip
+                                                            ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                                                            : isCorporate
+                                                                ? 'bg-sky-500/20 text-sky-300 border-sky-400/40'
+                                                                : 'bg-slate-800 text-slate-200 border-slate-700'
+                                                }`}>
+                                                    {initials}
+                                                </div>
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <h4 className="font-pos font-black text-xs text-white uppercase truncate group-hover:text-sky-300 transition-colors">
+                                                            {c.name}
+                                                        </h4>
+                                                        {isVip && (
+                                                            <span className="px-1.5 py-0.2 rounded text-[9px] font-pos font-black bg-amber-950/60 text-amber-300 border border-amber-500/40 shrink-0">
+                                                                VIP
+                                                            </span>
+                                                        )}
+                                                        {isCorporate && (
+                                                            <span className="px-1.5 py-0.2 rounded text-[9px] font-pos font-black bg-sky-950/60 text-sky-300 border border-sky-500/40 shrink-0">
+                                                                INSTANSI
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
+                                                        {c.phone ? (
+                                                            <span className="flex items-center gap-1 font-medium tabular-nums truncate text-slate-300">
+                                                                <FiPhone size={10} className="text-sky-400 shrink-0" />
+                                                                {c.phone}
+                                                            </span>
+                                                        ) : (
+                                                            <span className="truncate opacity-60">Tanpa telepon</span>
+                                                        )}
+                                                        {c.address && (
+                                                            <span className="truncate opacity-75 hidden sm:inline text-slate-400">
+                                                                • {c.address}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {isSelected ? (
+                                                <span className="size-6 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                                    <FiCheckCircle size={14} />
+                                                </span>
+                                            ) : (
+                                                <span className="text-[10px] font-bold text-slate-400 group-hover:text-sky-300 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity uppercase font-pos">
+                                                    Pilih
+                                                </span>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        ) : (
+                            <div className="flex flex-col items-center justify-center py-10 text-slate-400">
+                                <FiUsers size={32} className="opacity-30 mb-2" />
+                                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                                    Tidak ada pelanggan ditemukan
+                                </span>
+                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                    Gunakan form di bawah untuk input nama sekali pakai
+                                </p>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Bottom Card: Input Nama Cepat (Sekali Pakai) */}
+                    <div className="border-t border-blue-500/20 pt-3 shrink-0">
+                        <div className="p-3 bg-[#0a1526] rounded-xl border border-blue-500/30">
+                            <label className="text-[11px] font-bold text-sky-300 uppercase tracking-wider flex items-center justify-between mb-2">
+                                <span className="flex items-center gap-1.5">
+                                    <FiUserPlus size={13} className="text-sky-400" />
+                                    Input Pelanggan Cepat (Sekali Pakai / Non-Database)
+                                </span>
+                                <span className="text-[10px] font-medium text-slate-400 font-sans">
+                                    Tekan Enter untuk memilih
+                                </span>
+                            </label>
+                            <div className="flex gap-2">
                                 <input
                                     type="text"
-                                    placeholder="Ketik nama pelanggan baru..."
+                                    placeholder="Ketik nama pelanggan baru (contoh: Pak Budi, CV Berkah)..."
                                     value={manualCustomerName}
                                     onChange={e => setManualCustomerName(e.target.value)}
-                                    className="flex-1 px-5 py-3 rounded-xl border-2 border-white dark:border-slate-700 bg-white dark:bg-slate-900 outline-none focus:border-primary font-black text-sm transition-all pro-max-shadow"
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            if (manualCustomerName.trim().length > 0) {
+                                                setSelectedCustomerId('manual');
+                                                setCustomerModalOpen(false);
+                                            }
+                                        }
+                                    }}
+                                    className="flex-1 h-10 px-3.5 rounded-lg border border-slate-700 bg-[#060d18] outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 font-bold text-xs text-white placeholder:text-slate-500"
                                 />
                                 <button
+                                    type="button"
                                     onClick={() => {
                                         if (manualCustomerName.trim().length > 0) {
                                             setSelectedCustomerId('manual');
@@ -1747,19 +1428,14 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
                                             Swal.fire({
                                                 icon: 'warning',
                                                 title: 'Nama Kosong',
-                                                text: 'Ketik nama terlebih dahulu',
-                                                customClass: {
-                                                    confirmButton: 'bg-primary hover:bg-primary-dark text-white font-black py-4 px-8 rounded-2xl shadow-xl shadow-primary/30 transition-all active:scale-95',
-                                                    popup: 'dark:bg-slate-900 dark:text-white rounded-[2.5rem] border-2 border-white dark:border-slate-800 pro-max-shadow p-8',
-                                                    title: 'dark:text-white font-black uppercase tracking-tighter text-2xl'
-                                                },
-                                                buttonsStyling: false
+                                                text: 'Ketik nama pelanggan terlebih dahulu',
+                                                confirmButtonColor: '#2563eb'
                                             });
                                         }
                                     }}
-                                    className="px-6 py-3 bg-slate-800 dark:bg-white text-white dark:text-slate-900 rounded-xl text-xs font-black uppercase tracking-widest hover:brightness-110 transition-all active:scale-[0.97] pro-max-shadow"
+                                    className="px-5 h-10 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-pos font-black uppercase tracking-wider transition-colors shrink-0 flex items-center gap-1.5 shadow-sm cursor-pointer"
                                 >
-                                    Pilih
+                                    <FiUserPlus size={14} /> Gunakan Nama
                                 </button>
                             </div>
                         </div>
@@ -1767,15 +1443,24 @@ export default function IntegratedPos({ onNavigate, pageState, onFullscreenChang
                 </div>
             </Modal>
 
-            {/* Calculator Modal */}
             <PosCalculator isOpen={isCalculatorOpen} onClose={() => setCalculatorOpen(false)} />
 
-            {/* Pending Transactions Modal */}
             <PosPendingModal
                 isOpen={isPendingModalOpen}
                 onClose={() => setPendingModalOpen(false)}
                 onRestoreToCart={handleRestorePending}
                 showToast={showToast}
+            />
+
+            <PosHelpModal
+                isOpen={isHelpModalOpen}
+                onClose={() => setHelpModalOpen(false)}
+            />
+
+            <PosRecapModal
+                isOpen={isRecapModalOpen}
+                onClose={() => setRecapModalOpen(false)}
+                user={user}
             />
         </div>
     );

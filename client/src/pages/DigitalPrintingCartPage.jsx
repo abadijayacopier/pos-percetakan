@@ -1,12 +1,9 @@
 import { useState, useEffect } from 'react';
 import api from '../services/api';
-import { useAuth } from '../contexts/AuthContext';
+import { formatRupiah as fmt } from '../utils';
 import Swal from 'sweetalert2';
 
-const fmt = (n) => 'Rp ' + Math.floor(n || 0).toLocaleString('id-ID');
-
 export default function DigitalPrintingCartPage({ onNavigate, pageState }) {
-    const { user } = useAuth();
 
     // Default order info
     const taskId = pageState?.taskId;
@@ -17,7 +14,7 @@ export default function DigitalPrintingCartPage({ onNavigate, pageState }) {
         if (taskId) {
             const fetchTask = async () => {
                 try {
-                    const { data } = await api.get('/dp_tasks');
+                    const { data } = await api.get('/dp-tasks');
                     const t = data.find(d => d.id === taskId);
                     if (t) {
                         setTask(t);
@@ -98,259 +95,182 @@ export default function DigitalPrintingCartPage({ onNavigate, pageState }) {
     };
 
     return (
-        <div className="flex-1 flex flex-col min-w-0 bg-[#f8fafc] min-h-screen text-slate-900 font-[Inter]">
-            {/* Header section from exact mockup */}
-            <header className="bg-white border-b border-slate-200 sticky top-0 z-50 h-16 flex items-center px-8 justify-between">
-                <div className="flex items-center gap-2 text-slate-500">
-                    <span className="text-sm font-medium text-[#137fec]">Kasir</span>
-                    <span className="material-symbols-outlined text-sm!">chevron_right</span>
-                    <span className="text-sm font-bold text-slate-900">Keranjang & Pembayaran</span>
-                </div>
-                <div className="flex items-center gap-4">
-                    <button className="p-2 text-slate-500 hover:bg-slate-100 rounded-full relative">
-                        <span className="material-symbols-outlined">notifications</span>
-                        <span className="absolute top-2.5 right-2.5 size-2 bg-red-500 rounded-full border-2 border-white"></span>
-                    </button>
-                    <div className="h-8 w-px bg-slate-200 mx-1"></div>
-                    <button className="flex items-center gap-3 p-1 pl-2 rounded-full hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-200">
-                        <div className="text-right hidden sm:block">
-                            <p className="text-xs font-bold text-slate-900 leading-none">{user?.name || 'Admin User'}</p>
-                            <p className="mt-4 font-medium uppercase tracking-wider text-green-600">{user?.role || 'Administrator'}</p>
-                        </div>
-                        <div className="size-9 rounded-full bg-blue-100 flex items-center justify-center text-[#137fec] font-bold text-sm">
-                            {(user?.name || 'AU').substring(0, 2).toUpperCase()}
-                        </div>
-                        <span className="material-symbols-outlined text-slate-400 text-lg!">expand_more</span>
-                    </button>
-                </div>
-            </header>
-
-            <main className="p-8 max-w-7xl mx-auto w-full">
-                <div className="mb-8 flex items-center justify-between">
+        <div className="p-3 sm:p-5 space-y-4 max-w-[1400px] mx-auto">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                    <span className="material-symbols-outlined text-blue-600 text-2xl">shopping_cart</span>
                     <div>
-                        <div className="flex items-center gap-3 mb-1">
-                            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Keranjang Pesanan</h1>
-                            <span className="px-3 py-1 bg-blue-100 text-[#137fec] text-xs font-bold rounded-full">{taskId || '#ORD-DEMO'}</span>
+                        <div className="flex items-center gap-2">
+                            <h1 className="text-lg font-bold text-slate-900 dark:text-white">Keranjang Pesanan</h1>
+                            <span className="px-2 py-0.5 bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[11px] font-bold rounded">{taskId || '#ORD-DEMO'}</span>
                         </div>
-                        <p className="text-slate-500">Tinjau item pesanan dan selesaikan administrasi pembayaran.</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Tinjau item pesanan dan selesaikan administrasi pembayaran.</p>
                     </div>
-                    <div className="flex items-center gap-3">
-                        <button className="px-4 py-2 text-sm font-bold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-2">
-                            <span className="material-symbols-outlined text-lg!">print</span>
-                            Cetak Draft Invoice
+                </div>
+                <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="h-9 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111c2e] border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 flex items-center gap-1.5"
+                >
+                    <span className="material-symbols-outlined text-base">print</span>
+                    Cetak Draft Invoice
+                </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+                <div className="lg:col-span-2 space-y-4">
+                    <section className="bg-white dark:bg-[#111c2e] rounded-xl border border-slate-200/90 dark:border-slate-800 overflow-hidden">
+                        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-900/40">
+                            <div className="flex items-center gap-2">
+                                <span className="material-symbols-outlined text-blue-600 text-lg">shopping_cart</span>
+                                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-white">Daftar Item Pesanan</h2>
+                            </div>
+                            <span className="px-2 py-0.5 bg-slate-200/70 dark:bg-slate-800 rounded text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                {items.length} Item
+                            </span>
+                        </div>
+
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {items.map(item => (
+                                <div key={item.id} className="p-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors flex gap-3">
+                                    <div className="size-10 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 shrink-0">
+                                        <span className="material-symbols-outlined text-xl">{item.icon}</span>
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex justify-between items-start gap-2">
+                                            <h3 className="text-xs font-bold text-slate-900 dark:text-white">{item.name}</h3>
+                                            <p className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">{fmt(item.price)}</p>
+                                        </div>
+                                        <div className="flex flex-wrap gap-3 text-[11px] text-slate-500 mt-1">
+                                            {item.specs.map((spec, i) => (
+                                                <span key={i}>{spec}</span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+
+                    <section className="bg-white dark:bg-[#111c2e] p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 space-y-3">
+                        <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                            <span className="material-symbols-outlined text-blue-600 text-lg">payments</span>
+                            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-white">Opsi Pembayaran</h2>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="space-y-3">
+                                <div>
+                                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Metode Pembayaran</span>
+                                    <select
+                                        value={paymentMethod}
+                                        onChange={e => setPaymentMethod(e.target.value)}
+                                        className="w-full h-9 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white rounded-lg px-3 text-xs font-semibold outline-none"
+                                    >
+                                        <option>Tunai / Cash</option>
+                                        <option>Transfer Bank (BCA)</option>
+                                        <option>QRIS / E-Wallet</option>
+                                        <option>Kartu Debit/Kredit</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Tipe Transaksi</span>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setTransactionType('lunas')}
+                                            className={`h-9 rounded-lg border text-xs font-bold transition-colors ${transactionType === 'lunas' ? 'border-blue-600 bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}
+                                        >
+                                            Lunas
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setTransactionType('dp')}
+                                            className={`h-9 rounded-lg border text-xs font-bold transition-colors ${transactionType === 'dp' ? 'border-blue-600 bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}
+                                        >
+                                            Uang Muka (DP)
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="bg-slate-50 dark:bg-slate-900/60 rounded-lg p-3.5 border border-slate-200 dark:border-slate-800 flex flex-col justify-center space-y-2.5">
+                                <div>
+                                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Jumlah Dibayar</span>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-xs">Rp</span>
+                                        <input
+                                            className="w-full h-10 pl-9 pr-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 focus:border-blue-500 text-base font-bold text-slate-900 dark:text-white outline-none tabular-nums"
+                                            type="text"
+                                            inputMode="decimal"
+                                            value={transactionType === 'lunas' && amountPaid === '' ? totalTagihan : amountPaid}
+                                            onChange={e => {
+                                                const val = e.target.value.replace(',', '.');
+                                                if (/^[0-9]*\.?[0-9]*$/.test(val)) {
+                                                    setAmountPaid(val);
+                                                }
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+                                <div className="flex justify-between items-center text-xs">
+                                    <span className="font-bold text-slate-500 uppercase">Kembalian</span>
+                                    <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{fmt(kembalian)}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+
+                <div className="space-y-4">
+                    <section className="bg-white dark:bg-[#111c2e] p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 space-y-3">
+                        <h2 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Informasi Pelanggan</h2>
+                        <div className="flex items-center gap-3">
+                            <div className="size-10 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 border border-slate-200 dark:border-slate-700 shrink-0">
+                                <span className="material-symbols-outlined text-lg">person</span>
+                            </div>
+                            <div className="min-w-0">
+                                <p className="font-bold text-xs text-slate-900 dark:text-white truncate">{task?.customerName || 'Pelanggan Umum'}</p>
+                                <p className="text-[11px] text-slate-500">ID Pesanan: {taskId || '-'}</p>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section className="bg-white dark:bg-[#111c2e] p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 space-y-3">
+                        <h2 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Ringkasan Biaya</h2>
+                        <div className="space-y-2 text-xs">
+                            <div className="flex justify-between">
+                                <span className="text-slate-500">Subtotal</span>
+                                <span className="font-bold text-slate-900 dark:text-white tabular-nums">{fmt(subtotal)}</span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span className="text-slate-500">Pajak (PPN 10%)</span>
+                                <span className="font-bold text-slate-900 dark:text-white tabular-nums">{fmt(tax)}</span>
+                            </div>
+                        </div>
+                        <div className="pt-3 border-t border-dashed border-slate-200 dark:border-slate-700 flex justify-between items-baseline">
+                            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase">Total Tagihan</span>
+                            <span className="text-2xl font-bold text-blue-600 dark:text-blue-400 tabular-nums">{fmt(totalTagihan)}</span>
+                        </div>
+                    </section>
+
+                    <div className="space-y-2">
+                        <button
+                            type="button"
+                            onClick={handleProses}
+                            className="w-full h-11 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg flex items-center justify-center gap-2 text-xs uppercase tracking-wider"
+                        >
+                            <span className="material-symbols-outlined text-lg">payments</span>
+                            Proses &amp; Terbitkan SPK
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => onNavigate('digital-printing')}
+                            className="w-full h-9 bg-white dark:bg-[#111c2e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold rounded-lg text-xs"
+                        >
+                            Kembali
                         </button>
                     </div>
                 </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                    {/* Left Column */}
-                    <div className="lg:col-span-2 space-y-6">
-                        {/* Items List */}
-                        <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-                                <div className="flex items-center gap-2">
-                                    <span className="material-symbols-outlined text-[#137fec]">shopping_cart</span>
-                                    <h2 className="text-lg font-bold text-slate-800">Daftar Item Pesanan</h2>
-                                </div>
-                                <span className="text-6xl! font-black tracking-tight">{items.length} Item Terdaftar</span>
-                            </div>
-
-                            <div className="divide-y divide-slate-100">
-                                {items.map(item => (
-                                    <div key={item.id} className={`p-6 transition-colors ${item.isNew ? 'bg-blue-50/50 hover:bg-blue-50 border-l-4 border-[#137fec]' : 'hover:bg-slate-50/50'}`}>
-                                        <div className="flex gap-4">
-                                            <div className={`size-16 rounded-xl flex items-center justify-center shrink-0 border ${item.isNew ? 'bg-blue-100/50 border-blue-200 text-[#137fec]' : 'bg-slate-100 border-slate-200 text-slate-400'}`}>
-                                                <span className="material-symbols-outlined text-3xl!">{item.icon}</span>
-                                            </div>
-                                            <div className="flex-1">
-                                                <div className="flex justify-between items-start mb-1">
-                                                    <div className="flex items-center gap-2">
-                                                        <h3 className="font-bold text-slate-900">{item.name}</h3>
-                                                        {item.isNew && <span className="px-2 py-0.5 bg-green-500 text-white text-[10px] font-bold rounded uppercase">Baru</span>}
-                                                    </div>
-                                                    <p className={`font-bold ${item.isNew ? 'text-[#137fec]' : 'text-slate-900'}`}>{fmt(item.price)}</p>
-                                                </div>
-                                                <div className="flex flex-wrap gap-y-1 gap-x-4 text-xs text-slate-500 mb-3">
-                                                    {item.specs.map((spec, i) => (
-                                                        <span key={i} className="flex items-center gap-1">
-                                                            <span className="material-symbols-outlined text-sm!">{i === 0 ? (item.type === 'service' ? 'schedule' : 'aspect_ratio') : i === 1 ? (item.type === 'service' ? 'attachment' : 'layers') : 'description'}</span>
-                                                            {spec}
-                                                        </span>
-                                                    ))}
-                                                </div>
-                                                <div className="flex items-center gap-4">
-                                                    {item.type === 'service' ? (
-                                                        <button className="text-[11px] font-bold text-[#137fec] flex items-center gap-1 hover:underline">
-                                                            <span className="material-symbols-outlined text-sm!">visibility</span> Lihat Detail Desain
-                                                        </button>
-                                                    ) : (
-                                                        <button className="text-[11px] font-bold text-[#137fec] flex items-center gap-1 hover:underline">
-                                                            <span className="font-black text-rose-500 text-2xl!">-Rp0</span> Edit Spek
-                                                        </button>
-                                                    )}
-                                                    <button className="text-[11px] font-bold text-red-500 flex items-center gap-1 hover:underline">
-                                                        <span className="material-symbols-outlined text-sm!">delete</span> Hapus
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                            <div className="p-4 bg-slate-50 flex justify-center border-t border-slate-100">
-                                <button className="text-sm font-bold text-slate-500 hover:text-[#137fec] transition-colors flex items-center gap-2">
-                                    <span className="material-symbols-outlined">add_circle</span> Tambah Produk/Layanan Lainnya
-                                </button>
-                            </div>
-                        </section>
-
-                        {/* Payment Options */}
-                        <section className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm">
-                            <div className="flex items-center gap-2 mb-6">
-                                <span className="material-symbols-outlined text-slate-700">payments</span>
-                                <h2 className="text-lg font-bold text-slate-800">Opsi Pembayaran</h2>
-                            </div>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div className="space-y-4">
-                                    <label className="block">
-                                        <span className="text-sm font-bold text-slate-700 block mb-2">Metode Pembayaran</span>
-                                        <select
-                                            value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}
-                                            className="w-full border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl focus:ring-primary focus:border-primary shadow-sm h-11 px-4 text-sm appearance-none"
-                                        >
-                                            <option>Tunai / Cash</option>
-                                            <option>Transfer Bank (BCA)</option>
-                                            <option>QRIS / E-Wallet</option>
-                                            <option>Kartu Debit/Kredit</option>
-                                        </select>
-                                    </label>
-                                    <div className="block">
-                                        <span className="text-sm font-bold text-slate-700 block mb-2">Tipe Transaksi</span>
-                                        <div className="grid grid-cols-2 gap-3">
-                                            <button
-                                                onClick={() => setTransactionType('lunas')}
-                                                className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl border-2 text-sm font-bold transition-colors ${transactionType === 'lunas' ? 'border-[#137fec] bg-blue-50 text-[#137fec]' : 'border-slate-100 bg-white text-slate-500 hover:border-slate-200'}`}>
-                                                <span className="material-symbols-outlined text-lg!">check_circle</span>
-                                                Lunas
-                                            </button>
-                                            <button
-                                                onClick={() => setTransactionType('dp')}
-                                                className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl border-2 text-sm font-bold transition-colors ${transactionType === 'dp' ? 'border-[#137fec] bg-blue-50 text-[#137fec]' : 'border-slate-100 bg-white text-slate-500 hover:border-slate-200'}`}>
-                                                <span className="material-symbols-outlined text-lg!">pending_actions</span>
-                                                Uang Muka (DP)
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="bg-slate-50 rounded-2xl p-6 flex flex-col justify-center">
-                                    <label className="block mb-4">
-                                        <span className="text-sm font-bold text-slate-700 block mb-2">Jumlah Dibayar</span>
-                                        <div className="relative">
-                                            <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-slate-400">Rp</span>
-                                            <input
-                                                className="w-full pl-12 pr-4 py-4 rounded-xl border-slate-200 focus:border-[#137fec] focus:ring-[#137fec] text-2xl font-black text-slate-900 border"
-                                                type="text"
-                                                inputMode="decimal"
-                                                value={transactionType === 'lunas' && amountPaid === '' ? totalTagihan : amountPaid}
-                                                onChange={e => {
-                                                    const val = e.target.value.replace(',', '.');
-                                                    if (/^[0-9]*\.?[0-9]*$/.test(val)) {
-                                                        setAmountPaid(val);
-                                                    }
-                                                }}
-                                            />
-                                        </div>
-                                    </label>
-                                    <div className="flex justify-between items-center px-1">
-                                        <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Kembalian</span>
-                                        <span className="text-lg font-bold text-green-600">{fmt(kembalian)}</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </section>
-                    </div>
-
-                    {/* Right Column */}
-                    <div className="space-y-6">
-                        <section className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-                            <h2 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4">Informasi Pelanggan</h2>
-                            <div className="flex items-center gap-3">
-                                <div className="size-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 border border-slate-200">
-                                    <span className="material-symbols-outlined">person</span>
-                                </div>
-                                <div>
-                                    <p className="font-bold text-slate-900 leading-tight">{task?.customerName || 'Pelanggan Umum'}</p>
-                                    <p className="text-xs text-slate-500">ID Pesanan: {taskId}</p>
-                                </div>
-                            </div>
-                            <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between">
-                                <span className="text-xs font-medium text-slate-500">Metode</span>
-                                <span className="text-3xl! font-black">Hp 0</span>
-                            </div>
-                        </section>
-
-                        <section className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm relative overflow-hidden">
-                            <div className="absolute top-0 right-0 p-3 opacity-10">
-                                <span className="material-symbols-outlined text-6xl!">receipt</span>
-                            </div>
-                            <h2 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-6">Ringkasan Biaya</h2>
-
-                            <div className="space-y-4 mb-6 relative z-10">
-                                <div className="flex justify-between text-sm">
-                                    <span className="text-slate-500">Subtotal</span>
-                                    <span className="text-slate-900 font-bold">{fmt(subtotal)}</span>
-                                </div>
-                                <div className="flex justify-between text-sm">
-                                    <span className="text-slate-500">Pajak (PPN 10%)</span>
-                                    <span className="text-slate-900 font-bold">{fmt(tax)}</span>
-                                </div>
-                                <div className="flex justify-between text-sm">
-                                    <span className="text-slate-500">Biaya Admin / Lainnya</span>
-                                    <span className="font-bold text-green-600">- Rp 0</span>
-                                </div>
-                            </div>
-
-                            <div className="pt-6 border-t-2 border-dashed border-slate-200 relative z-10">
-                                <div className="flex justify-between items-end">
-                                    <span className="text-sm font-bold text-slate-900 uppercase">Total Tagihan</span>
-                                    <span className="text-3xl font-black text-[#137fec]">{fmt(totalTagihan)}</span>
-                                </div>
-                            </div>
-                        </section>
-
-                        <section className="space-y-3">
-                            <button
-                                onClick={handleProses}
-                                className="w-full bg-[#137fec] text-white font-bold py-5 rounded-xl hover:bg-blue-600 transition-all flex items-center justify-center gap-3 shadow-xl shadow-blue-500/30"
-                            >
-                                <span className="material-symbols-outlined text-2xl!">payments</span>
-                                <div className="text-left">
-                                    <p className="leading-none text-base">Bayar Keranjang</p>
-                                    <p className="text-[10px] font-medium text-blue-100 opacity-80 mt-1 uppercase tracking-wider">Selesaikan Pembayaran & SPK</p>
-                                </div>
-                            </button>
-                            <button className="w-full bg-white text-slate-600 border border-slate-200 font-bold py-4 rounded-xl hover:bg-slate-50 transition-all flex items-center justify-center gap-3">
-                                <span className="material-symbols-outlined">save</span>
-                                Simpan Draft Order
-                            </button>
-                            <button className="w-full bg-red-50 text-red-600 font-bold py-4 rounded-xl hover:bg-red-100 transition-all flex items-center justify-center gap-3">
-                                <span className="material-symbols-outlined">delete_forever</span>
-                                Batalkan Pesanan
-                            </button>
-                        </section>
-
-                        <div className="bg-orange-50 p-4 rounded-xl border border-orange-100">
-                            <div className="flex gap-3">
-                                <span className="material-symbols-outlined text-orange-500 text-xl!">priority_high</span>
-                                <div>
-                                    <p className="text-xs font-bold text-orange-900 mb-1">Peringatan Produksi</p>
-                                    <p className="text-[11px] text-orange-700 leading-relaxed">Setelah menekan 'Proses Cetak', status pesanan akan berubah menjadi 'Dalam Produksi' dan SPK akan diterbitkan otomatis.</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </main>
+            </div>
         </div>
     );
 }

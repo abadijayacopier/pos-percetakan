@@ -1,5 +1,5 @@
-import React, { useState, useCallback, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { useState, useCallback, useEffect } from 'react';
+import { FiX } from 'react-icons/fi';
 
 export default function PosCalculator({ isOpen, onClose }) {
     const [display, setDisplay] = useState('0');
@@ -65,14 +65,14 @@ export default function PosCalculator({ isOpen, onClose }) {
         setWaitingForOperand(false);
     };
 
-    const handlePercent = () => {
+    const handlePercent = useCallback(() => {
         const val = parseFloat(display) / 100;
         setDisplay(String(val));
-    };
+    }, [display]);
 
-    const handleBackspace = () => {
+    const handleBackspace = useCallback(() => {
         setDisplay(display.length > 1 ? display.slice(0, -1) : '0');
-    };
+    }, [display]);
 
     const formatDisplay = (val) => {
         const num = parseFloat(val);
@@ -115,69 +115,74 @@ export default function PosCalculator({ isOpen, onClose }) {
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isOpen, inputDigit, inputDot, handleOperator, handleEquals, handleBackspace, onClose]);
+    }, [isOpen, inputDigit, inputDot, handleOperator, handleEquals, handleBackspace, handlePercent, onClose]);
 
     if (!isOpen) return null;
 
-    const btnBase = "font-black text-lg rounded-2xl transition-all active:scale-90 flex items-center justify-center";
-    const btnNum = `${btnBase} bg-white dark:bg-slate-800 text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-700 shadow-sm border border-slate-100 dark:border-slate-700`;
-    const btnOp = `${btnBase} bg-blue-50 dark:bg-blue-900/30 text-blue-600 hover:bg-blue-100 dark:hover:bg-blue-900/50 shadow-sm border border-blue-100 dark:border-blue-800`;
-    const btnEq = `${btnBase} bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-500/30 col-span-1`;
-    const btnFunc = `${btnBase} bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 text-sm`;
+    const btnBase = "font-pos font-black text-base rounded-lg transition-all active:scale-95 flex items-center justify-center";
+    const btnNum = `${btnBase} bg-white dark:bg-slate-800 text-slate-800 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700`;
+    const btnOp = `${btnBase} bg-blue-50 dark:bg-blue-900/30 text-blue-600 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800`;
+    const btnEq = `${btnBase} bg-blue-600 text-white hover:bg-blue-700 col-span-1`;
+    const btnFunc = `${btnBase} bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600 text-xs`;
 
     return (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" onClick={onClose}>
-            <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" />
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 font-pos" onClick={onClose}>
+            <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-sm" />
             <div
-                className="relative w-full max-w-[340px] bg-slate-50 dark:bg-slate-900 rounded-[2.5rem] shadow-2xl border-2 border-white dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95 duration-300"
+                className="relative w-full max-w-[330px] bg-white dark:bg-[#0d1726] rounded-2xl shadow-2xl border border-blue-200/80 dark:border-blue-900/50 overflow-hidden"
                 onClick={e => e.stopPropagation()}
             >
-                {/* Header */}
-                <div className="flex items-center justify-between p-5 pb-3">
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-blue-500/30">
-                            <span className="material-symbols-outlined text-xl">calculate</span>
+                <div className="flex items-center justify-between px-4 py-3 bg-gradient-to-r from-[#0b4a8b] via-[#093e76] to-[#072f5c] text-white border-b border-blue-500/40">
+                    <div className="flex items-center gap-2.5">
+                        <div className="size-8 bg-white/15 border border-white/20 rounded-lg flex items-center justify-center text-sky-200">
+                            <span className="material-symbols-outlined text-lg">calculate</span>
                         </div>
-                        <span className="text-xs font-black text-slate-400 uppercase tracking-[0.2em]">Kalkulator</span>
+                        <div>
+                            <h3 className="text-xs font-pos font-black text-white uppercase tracking-wider">Kalkulator Cepat</h3>
+                            <p className="text-[10px] text-sky-200 font-sans">Perhitungan Kasir (F7)</p>
+                        </div>
                     </div>
-                    <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-white transition-colors rounded-xl hover:bg-slate-200/50 dark:hover:bg-slate-800">
-                        <X size={20} />
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="p-1.5 rounded-lg bg-white/10 hover:bg-rose-600 text-white transition-colors"
+                        title="Tutup (Esc)"
+                    >
+                        <FiX size={16} />
                     </button>
                 </div>
 
-                {/* Display */}
-                <div className="mx-5 mb-4 p-5 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700">
+                <div className="mx-4 my-3 p-3.5 bg-white dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
                     {prevValue !== null && operator && (
-                        <div className="text-right text-xs font-bold text-slate-400 mb-1 tracking-wide">
+                        <div className="text-right text-xs font-bold text-slate-400 mb-0.5">
                             {Number(prevValue).toLocaleString('id-ID')} {operator}
                         </div>
                     )}
-                    <div className="text-right text-4xl font-black text-slate-900 dark:text-white tracking-tighter overflow-x-auto no-scrollbar">
+                    <div className="text-right text-3xl font-pos font-black text-slate-900 dark:text-white overflow-x-auto no-scrollbar">
                         {formatDisplay(display)}
                     </div>
                 </div>
 
-                {/* Buttons */}
-                <div className="grid grid-cols-4 gap-2.5 p-5 pt-0">
-                    <button onClick={handleClear} className={btnFunc}>AC</button>
-                    <button onClick={handleBackspace} className={btnFunc}>
-                        <span className="material-symbols-outlined text-lg">backspace</span>
+                <div className="grid grid-cols-4 gap-2 px-4 pb-4">
+                    <button onClick={handleClear} className={`${btnFunc} h-11`}>AC</button>
+                    <button onClick={handleBackspace} className={`${btnFunc} h-11`}>
+                        <span className="material-symbols-outlined text-base">backspace</span>
                     </button>
-                    <button onClick={handlePercent} className={btnFunc}>%</button>
-                    <button onClick={() => handleOperator('÷')} className={`${btnOp} ${operator === '÷' && waitingForOperand ? 'ring-2 ring-blue-500' : ''}`}>÷</button>
+                    <button onClick={handlePercent} className={`${btnFunc} h-11`}>%</button>
+                    <button onClick={() => handleOperator('÷')} className={`${btnOp} h-11 ${operator === '÷' && waitingForOperand ? 'ring-2 ring-blue-500' : ''}`}>÷</button>
 
-                    {[7,8,9].map(n => <button key={n} onClick={() => inputDigit(n)} className={`${btnNum} h-14`}>{n}</button>)}
-                    <button onClick={() => handleOperator('×')} className={`${btnOp} ${operator === '×' && waitingForOperand ? 'ring-2 ring-blue-500' : ''}`}>×</button>
+                    {[7,8,9].map(n => <button key={n} onClick={() => inputDigit(n)} className={`${btnNum} h-11`}>{n}</button>)}
+                    <button onClick={() => handleOperator('×')} className={`${btnOp} h-11 ${operator === '×' && waitingForOperand ? 'ring-2 ring-blue-500' : ''}`}>×</button>
 
-                    {[4,5,6].map(n => <button key={n} onClick={() => inputDigit(n)} className={`${btnNum} h-14`}>{n}</button>)}
-                    <button onClick={() => handleOperator('-')} className={`${btnOp} ${operator === '-' && waitingForOperand ? 'ring-2 ring-blue-500' : ''}`}>−</button>
+                    {[4,5,6].map(n => <button key={n} onClick={() => inputDigit(n)} className={`${btnNum} h-11`}>{n}</button>)}
+                    <button onClick={() => handleOperator('-')} className={`${btnOp} h-11 ${operator === '-' && waitingForOperand ? 'ring-2 ring-blue-500' : ''}`}>−</button>
 
-                    {[1,2,3].map(n => <button key={n} onClick={() => inputDigit(n)} className={`${btnNum} h-14`}>{n}</button>)}
-                    <button onClick={() => handleOperator('+')} className={`${btnOp} ${operator === '+' && waitingForOperand ? 'ring-2 ring-blue-500' : ''}`}>+</button>
+                    {[1,2,3].map(n => <button key={n} onClick={() => inputDigit(n)} className={`${btnNum} h-11`}>{n}</button>)}
+                    <button onClick={() => handleOperator('+')} className={`${btnOp} h-11 ${operator === '+' && waitingForOperand ? 'ring-2 ring-blue-500' : ''}`}>+</button>
 
-                    <button onClick={() => inputDigit(0)} className={`${btnNum} h-14 col-span-2`}>0</button>
-                    <button onClick={inputDot} className={`${btnNum} h-14`}>.</button>
-                    <button onClick={handleEquals} className={`${btnEq} h-14`}>=</button>
+                    <button onClick={() => inputDigit(0)} className={`${btnNum} h-11 col-span-2`}>0</button>
+                    <button onClick={inputDot} className={`${btnNum} h-11`}>.</button>
+                    <button onClick={handleEquals} className={`${btnEq} h-11`}>=</button>
                 </div>
             </div>
         </div>

@@ -1,104 +1,198 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import api from './services/api';
-import './App.css';
 import { useAuth } from './contexts/AuthContext';
+import { resolveAssetUrl } from './utils/assetUrl';
+import { isNativeCapacitor, SERVER_URL_CHANGED_EVENT } from './utils/serverConfig';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
-import DashboardPage from './pages/DashboardPage';
-import IntegratedPos from './pages/IntegratedPos';
-import DigitalPrintingPage from './pages/DigitalPrintingPage';
-import ProductionQueuePage from './pages/ProductionQueuePage';
-import OffsetPrintingPage from './pages/OffsetPrintingPage';
-import MaterialsPage from './pages/MaterialsPage';
-import SPKListPage from './pages/SPKListPage';
-import DesignerManagementPage from './pages/DesignerManagementPage';
-import ServicePage from './pages/ServicePage';
-import HandoverPage from './pages/HandoverPage';
-import DesignerDashboardPage from './pages/DesignerDashboardPage';
-import TechnicianDashboardPage from './pages/TechnicianDashboardPage';
-import ReceivablesPage from './pages/ReceivablesPage';
-import InventoryPage from './pages/InventoryPage';
-import DamagedGoodsPage from './pages/DamagedGoodsPage';
-import PurchasingPage from './pages/PurchasingPage';
-import SuppliersPage from './pages/SuppliersPage';
-import CustomersPage from './pages/CustomersPage';
-import FinancePage from './pages/FinancePage';
-import PayrollPage from './pages/PayrollPage';
-import CashierPaymentPage from './pages/CashierPaymentPage';
-import QRISMonitorPage from './pages/QRISMonitorPage';
-import ReportsPage from './pages/ReportsPage';
-import SettingsPage from './pages/SettingsPage';
-import SPKDetailPage from './pages/SPKDetailPage';
-import SPKSettlementPage from './pages/SPKSettlementPage';
-import MaterialFormPage from './pages/MaterialFormPage';
-import StockHistoryPage from './pages/StockHistoryPage';
-import LandingPage from './pages/LandingPage';
-import SuperAdminLoginPage from './pages/SuperAdminLoginPage';
-import SuperAdminDashboardPage from './pages/SuperAdminDashboard';
-import PrintReceiptPage from './pages/PrintReceiptPage';
-import PrintInvoicePage from './pages/PrintInvoicePage';
-import PrintLabelPage from './pages/PrintLabelPage';
-import PrintSPKPage from './pages/PrintSPKPage';
-import PrintSalarySlipPage from './pages/PrintSalarySlipPage';
-import ServiceInvoicePage from './pages/ServiceInvoicePage';
-import ServiceWarrantyStickerPage from './pages/ServiceWarrantyStickerPage';
-import DigitalPrintingCartPage from './pages/DigitalPrintingCartPage';
-import DesignFinalizationPage from './pages/DesignFinalizationPage';
-import AssignmentSettingsPage from './pages/AssignmentSettingsPage';
+import LoadingState from './components/ui/LoadingState';
+import ErrorBoundary from './components/ErrorBoundary';
 
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const IntegratedPos = lazy(() => import('./pages/IntegratedPos'));
+const DigitalPrintingPage = lazy(() => import('./pages/DigitalPrintingPage'));
+const ProductionQueuePage = lazy(() => import('./pages/ProductionQueuePage'));
+const MaterialsPage = lazy(() => import('./pages/MaterialsPage'));
+const SPKListPage = lazy(() => import('./pages/SPKListPage'));
+const DesignerManagementPage = lazy(() => import('./pages/DesignerManagementPage'));
+const ServicePage = lazy(() => import('./pages/ServicePage'));
+const HandoverPage = lazy(() => import('./pages/HandoverPage'));
+const DesignerDashboardPage = lazy(() => import('./pages/DesignerDashboardPage'));
+const TechnicianDashboardPage = lazy(() => import('./pages/TechnicianDashboardPage'));
+const ReceivablesPage = lazy(() => import('./pages/ReceivablesPage'));
+const InventoryPage = lazy(() => import('./pages/InventoryPage'));
+const DamagedGoodsPage = lazy(() => import('./pages/DamagedGoodsPage'));
+const PurchasingPage = lazy(() => import('./pages/PurchasingPage'));
+const SuppliersPage = lazy(() => import('./pages/SuppliersPage'));
+const CustomersPage = lazy(() => import('./pages/CustomersPage'));
+const FinancePage = lazy(() => import('./pages/FinancePage'));
+const PayrollPage = lazy(() => import('./pages/PayrollPage'));
+const CashierPaymentPage = lazy(() => import('./pages/CashierPaymentPage'));
+const QRISMonitorPage = lazy(() => import('./pages/QRISMonitorPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const SPKDetailPage = lazy(() => import('./pages/SPKDetailPage'));
+const SPKSettlementPage = lazy(() => import('./pages/SPKSettlementPage'));
+const MaterialFormPage = lazy(() => import('./pages/MaterialFormPage'));
+const StockHistoryPage = lazy(() => import('./pages/StockHistoryPage'));
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const SuperAdminLoginPage = lazy(() => import('./pages/SuperAdminLoginPage'));
+const SuperAdminDashboardPage = lazy(() => import('./pages/SuperAdminDashboard'));
+const PrintReceiptPage = lazy(() => import('./pages/PrintReceiptPage'));
+const PrintInvoicePage = lazy(() => import('./pages/PrintInvoicePage'));
+const PrintLabelPage = lazy(() => import('./pages/PrintLabelPage'));
+const PrintSPKPage = lazy(() => import('./pages/PrintSPKPage'));
+const PrintSalarySlipPage = lazy(() => import('./pages/PrintSalarySlipPage'));
+const ServiceInvoicePage = lazy(() => import('./pages/ServiceInvoicePage'));
+const ServiceWarrantyStickerPage = lazy(() => import('./pages/ServiceWarrantyStickerPage'));
+const DigitalPrintingCartPage = lazy(() => import('./pages/DigitalPrintingCartPage'));
+const DesignFinalizationPage = lazy(() => import('./pages/DesignFinalizationPage'));
+const AssignmentSettingsPage = lazy(() => import('./pages/AssignmentSettingsPage'));
+const MachinesPage = lazy(() => import('./pages/MachinesPage'));
 
-// POS Abadi Jaya - Main Application Entry
-// Version: 1.1.3 (Scroll Fix Edition)
+function parseRouteHash(hashValue) {
+    if (!hashValue || !hashValue.startsWith('#/')) return null;
+    const raw = hashValue.slice(2).split('?')[0].trim();
+    if (!raw) return null;
+    if (raw === 'dp-cart') return { route: 'digital-printing-cart', isProfileAlias: false };
+    if (raw === 'profile') return { route: 'settings', isProfileAlias: true };
+    return { route: raw, isProfileAlias: false };
+}
+
+function getRoleDefaultRoute(user) {
+    if (!user) return 'login';
+    if (user.isPlatformAdmin || user.role === 'SUPERADMIN') return 'superadmin-dashboard';
+    const role = user.role ? String(user.role).toLowerCase() : '';
+    if (role === 'desainer') return 'dashboard-desainer';
+    if (role === 'teknisi') return 'dashboard-teknisi';
+    return 'dashboard';
+}
 
 function App() {
     const { user, loading } = useAuth();
     const [activePage, setActivePage] = useState(() => {
-        if (!user) return 'dashboard';
-        if (user.role === 'desainer') return 'dashboard-desainer';
-        if (user.role === 'teknisi') return 'dashboard-teknisi';
-        return 'dashboard';
+        const parsed = parseRouteHash(typeof window !== 'undefined' ? window.location.hash : '');
+        return parsed ? parsed.route : getRoleDefaultRoute(user);
     });
-    const [pageOptions, setPageOptions] = useState({});
-    const [isSidebarOpen, setSidebarOpen] = useState(false);
+    const [pageOptions, setPageOptions] = useState(() => {
+        const parsed = parseRouteHash(typeof window !== 'undefined' ? window.location.hash : '');
+        return parsed?.isProfileAlias ? { tab: 'users' } : {};
+    });
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [storeSettings, setStoreSettings] = useState({ name: '', logo: '' });
-    const [isDarkMode, setIsDarkMode] = useState(() => {
-        const saved = localStorage.getItem('theme');
-        return saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    });
+    const [systemInfo, setSystemInfo] = useState({ mode: 'standalone', isSaaS: false });
 
-    const fetchSettings = async () => {
-        try {
-            const res = await api.get('/settings');
-            const sMap = {};
-            res.data.forEach(s => { sMap[s.key] = s.value; });
-            setStoreSettings({
-                name: sMap.store_name || '',
-                logo: sMap.store_logo || ''
-            });
-        } catch (e) {
-            console.error("Failed to fetch settings:", e);
-        }
-    };
+    const isSuperAdmin = Boolean(user?.isPlatformAdmin || user?.role === 'SUPERADMIN');
+    const isTenantUser = Boolean(user && !isSuperAdmin);
 
+    // Fetch backend runtime mode (standalone vs SaaS)
     useEffect(() => {
-        if (user) {
-            fetchSettings();
-        }
+        let mounted = true;
+        const loadSystemInfo = () => {
+            api.get('/auth/info')
+                .then((res) => {
+                    if (mounted && res.data) {
+                        setSystemInfo({
+                            mode: res.data.mode || 'standalone',
+                            isSaaS: Boolean(res.data.isSaaS),
+                            shopId: res.data.shopId,
+                        });
+                    }
+                })
+                .catch(() => {
+                    if (mounted) {
+                        setSystemInfo({ mode: 'standalone', isSaaS: false });
+                    }
+                });
+        };
+        loadSystemInfo();
+        window.addEventListener(SERVER_URL_CHANGED_EVENT, loadSystemInfo);
+        return () => {
+            mounted = false;
+            window.removeEventListener(SERVER_URL_CHANGED_EVENT, loadSystemInfo);
+        };
+    }, []);
 
-        const handleRefresh = () => fetchSettings();
-        window.addEventListener('sync-branding', handleRefresh);
-        return () => window.removeEventListener('sync-branding', handleRefresh);
-    }, [user]);
+    // Native Android StatusBar & Hardware Back Button handling (Capacitor)
+    useEffect(() => {
+        if (!isNativeCapacitor()) return undefined;
 
+        StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+        const isDark = document.documentElement.classList.contains('dark');
+        StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light }).catch(() => {});
+
+        let backListener;
+        CapApp.addListener('backButton', ({ canGoBack }) => {
+            const hash = window.location.hash || '';
+            const isRoot =
+                !hash ||
+                hash === '#/dashboard' ||
+                hash === '#/dashboard-desainer' ||
+                hash === '#/dashboard-teknisi' ||
+                hash === '#/superadmin-dashboard' ||
+                hash === '#/login';
+
+            if (!isRoot && canGoBack) {
+                window.history.back();
+            } else if (!isRoot) {
+                window.location.hash = '#/dashboard';
+            } else {
+                CapApp.minimizeApp().catch(() => CapApp.exitApp());
+            }
+        }).then((handle) => {
+            backListener = handle;
+        });
+
+        return () => {
+            if (backListener) {
+                backListener.remove();
+            }
+        };
+    }, []);
+
+    // Load store branding (public pre-auth / SuperAdmin; private when tenant logged in)
+    useEffect(() => {
+        let mounted = true;
+        const loadBranding = () => {
+            const endpoint = isTenantUser ? '/settings' : '/settings/public';
+            api.get(endpoint)
+                .then((res) => {
+                    if (!mounted) return;
+                    const sMap = {};
+                    const list = Array.isArray(res.data) ? res.data : [];
+                    list.forEach((s) => {
+                        sMap[s.key] = s.value;
+                    });
+                    setStoreSettings({
+                        name: sMap.store_name || '',
+                        logo: sMap.store_logo || sMap.landing_logo || '',
+                    });
+                })
+                .catch(() => {
+                    /* abaikan saat offline / SaaS public tanpa shopId */
+                });
+        };
+
+        loadBranding();
+        window.addEventListener('sync-branding', loadBranding);
+        return () => {
+            mounted = false;
+            window.removeEventListener('sync-branding', loadBranding);
+        };
+    }, [isTenantUser]);
+
+    // Sync document title and favicon cleanly
     useEffect(() => {
         if (storeSettings.name) {
             document.title = `${storeSettings.name} - POS Percetakan`;
         }
-        if (storeSettings.logo) {
+        const resolvedLogo = resolveAssetUrl(storeSettings.logo);
+        if (resolvedLogo) {
             const favicon = document.getElementById('app-favicon');
             if (favicon) {
-                favicon.href = storeSettings.logo;
+                favicon.href = resolvedLogo;
             }
         }
     }, [storeSettings]);
@@ -106,65 +200,194 @@ function App() {
     // Track fullscreen state changes (from IntegratedPos F11 or browser)
     useEffect(() => {
         const handleFsChange = () => {
-            setIsFullscreen(!!document.fullscreenElement);
+            setIsFullscreen(Boolean(document.fullscreenElement));
         };
         document.addEventListener('fullscreenchange', handleFsChange);
         return () => document.removeEventListener('fullscreenchange', handleFsChange);
     }, []);
 
-    const handleNavigate = (page, options = {}) => {
-        console.log(`[Navigation] Navigating to: ${page}`, options);
-        // Handle 'profile' from BottomNav → redirect to settings/users
+    // Bidirectional URL hashchange listener
+    useEffect(() => {
+        const handleHashChange = () => {
+            const parsed = parseRouteHash(window.location.hash);
+            if (!parsed) return;
+            setActivePage(parsed.route);
+            if (parsed.isProfileAlias) {
+                setPageOptions({ tab: 'users' });
+            }
+        };
+        window.addEventListener('hashchange', handleHashChange);
+        return () => window.removeEventListener('hashchange', handleHashChange);
+    }, []);
+
+    const handleNavigate = useCallback((page, options = {}) => {
+        let targetPage = page;
+        let nextOptions = options || {};
+
         if (page === 'profile') {
-            setActivePage('settings');
-            setPageOptions({ tab: 'users' });
-        } else {
-            setActivePage(page);
-            setPageOptions(options || {});
+            targetPage = 'settings';
+            nextOptions = { tab: 'users', ...nextOptions };
+        } else if (page === 'dp-cart') {
+            targetPage = 'digital-printing-cart';
         }
-        if (window.innerWidth < 1024) setSidebarOpen(false);
-    };
 
-    useEffect(() => {
-        if (isDarkMode) {
-            document.documentElement.classList.add('dark');
-            localStorage.setItem('theme', 'dark');
-        } else {
-            document.documentElement.classList.remove('dark');
-            localStorage.setItem('theme', 'light');
-        }
-    }, [isDarkMode]);
+        setActivePage(targetPage);
+        setPageOptions(nextOptions);
 
-    // Role-based initial redirect after login
-    useEffect(() => {
-        if (user && activePage === 'dashboard') {
-            if (user.role === 'desainer') setActivePage('dashboard-desainer');
-            else if (user.role === 'teknisi') setActivePage('dashboard-teknisi');
+        const nextHash = `#/${targetPage}`;
+        if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
+            window.location.hash = nextHash;
         }
-    }, [user]);
+    }, []);
+
+    // Synchronize URL hash when auth state places user on a resolved default route
+    useEffect(() => {
+        if (loading || typeof window === 'undefined') return;
+        if (!user) {
+            if (
+                activePage !== 'landing' &&
+                activePage !== 'superadmin-login' &&
+                activePage !== 'login' &&
+                window.location.hash &&
+                window.location.hash !== '#/login'
+            ) {
+                window.location.hash = '#/login';
+            }
+            return;
+        }
+
+        if (isSuperAdmin) {
+            const target = activePage === 'landing' ? 'landing' : 'superadmin-dashboard';
+            if (window.location.hash !== `#/${target}`) {
+                window.location.hash = `#/${target}`;
+            }
+            return;
+        }
+
+        if (
+            !activePage ||
+            activePage === 'login' ||
+            activePage === 'superadmin-login' ||
+            activePage === 'superadmin-dashboard'
+        ) {
+            const target = getRoleDefaultRoute(user);
+            if (window.location.hash !== `#/${target}`) {
+                window.location.hash = `#/${target}`;
+            }
+        }
+    }, [user, isSuperAdmin, loading, activePage]);
+
+    const canvasLoading = (
+        <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center p-4">
+            <LoadingState message="Memuat Halaman..." />
+        </div>
+    );
 
     if (loading) {
+        return canvasLoading;
+    }
+
+    // Pre-auth routes: Landing, SuperAdmin Login, or Tenant Login
+    if (!user) {
+        const preAuthProps = {
+            ...pageOptions,
+            onNavigate: handleNavigate,
+            pageState: pageOptions,
+            storeSettings,
+            systemInfo,
+        };
+
         return (
-            <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4">
-                <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full mb-4 animate-spin" />
-                <p className="text-slate-500 dark:text-slate-400 font-bold tracking-widest uppercase text-xs">Memuat Aplikasi...</p>
-            </div>
+            <ErrorBoundary>
+                <Suspense fallback={canvasLoading}>
+                    {activePage === 'landing' ? (
+                        <LandingPage {...preAuthProps} />
+                    ) : activePage === 'superadmin-login' ? (
+                        <SuperAdminLoginPage {...preAuthProps} />
+                    ) : (
+                        <LoginPage {...preAuthProps} />
+                    )}
+                </Suspense>
+            </ErrorBoundary>
         );
     }
 
-    if (!user) return <LoginPage storeSettings={storeSettings} />;
+    // Platform Admin standalone shell (never mounts tenant Layout or tenant APIs)
+    if (isSuperAdmin) {
+        const adminProps = {
+            ...pageOptions,
+            onNavigate: handleNavigate,
+            pageState: pageOptions,
+            storeSettings,
+            systemInfo,
+        };
+
+        return (
+            <ErrorBoundary>
+                <Suspense fallback={canvasLoading}>
+                    {activePage === 'landing' ? (
+                        <LandingPage {...adminProps} />
+                    ) : (
+                        <SuperAdminDashboardPage {...adminProps} />
+                    )}
+                </Suspense>
+            </ErrorBoundary>
+        );
+    }
+
+    // Tenant standalone landing page
+    if (activePage === 'landing') {
+        const landingProps = {
+            ...pageOptions,
+            onNavigate: handleNavigate,
+            pageState: pageOptions,
+            storeSettings,
+            systemInfo,
+        };
+        return (
+            <ErrorBoundary>
+                <Suspense fallback={canvasLoading}>
+                    <LandingPage {...landingProps} />
+                </Suspense>
+            </ErrorBoundary>
+        );
+    }
+
+    const userRole = user.role ? String(user.role).toLowerCase() : '';
+    const baseTenantPage =
+        !activePage ||
+        activePage === 'login' ||
+        activePage === 'superadmin-login' ||
+        activePage === 'superadmin-dashboard'
+            ? getRoleDefaultRoute(user)
+            : activePage;
+    const resolvedPage =
+        baseTenantPage === 'dashboard' && userRole === 'desainer'
+            ? 'dashboard-desainer'
+            : baseTenantPage === 'dashboard' && userRole === 'teknisi'
+                ? 'dashboard-teknisi'
+                : baseTenantPage;
 
     const renderPage = () => {
-        const props = { onNavigate: handleNavigate, storeSettings, ...pageOptions };
-        switch (activePage) {
+        const props = {
+            ...pageOptions,
+            onNavigate: handleNavigate,
+            pageState: pageOptions,
+            storeSettings,
+            systemInfo,
+        };
+
+        switch (resolvedPage) {
             case 'dashboard': return <DashboardPage {...props} />;
-            case 'pos': return <IntegratedPos {...props} />;
+            case 'pos': return <IntegratedPos {...props} onFullscreenChange={setIsFullscreen} />;
             case 'digital-printing': return <DigitalPrintingPage {...props} />;
+            case 'dp-cart':
             case 'digital-printing-cart': return <DigitalPrintingCartPage {...props} />;
             case 'design-finalization': return <DesignFinalizationPage {...props} />;
             case 'assignment-settings': return <AssignmentSettingsPage {...props} />;
             case 'production-queue': return <ProductionQueuePage {...props} />;
-            case 'cetak-offset': return <OffsetPrintingPage {...props} />;
+            case 'machines':
+            case 'mesin-percetakan': return <MachinesPage {...props} />;
             case 'stok-bahan': return <MaterialsPage {...props} />;
             case 'spk-list': return <SPKListPage {...props} />;
             case 'manajemen-desainer': return <DesignerManagementPage {...props} />;
@@ -184,17 +407,12 @@ function App() {
             case 'qris-monitor': return <QRISMonitorPage {...props} />;
             case 'reports': return <ReportsPage {...props} />;
             case 'settings': return <SettingsPage {...props} />;
-            
-            // Missing routes fix
+
             case 'spk-detail': return <SPKDetailPage {...props} />;
             case 'spk-settlement': return <SPKSettlementPage {...props} />;
             case 'tambah-bahan': return <MaterialFormPage {...props} />;
             case 'stock-history': return <StockHistoryPage {...props} />;
-            case 'landing': return <LandingPage {...props} />;
-            case 'superadmin-login': return <SuperAdminLoginPage {...props} />;
-            case 'superadmin-dashboard': return <SuperAdminDashboardPage {...props} />;
-            
-            // Print routes
+
             case 'print-receipt': return <PrintReceiptPage {...props} />;
             case 'print-invoice': return <PrintInvoicePage {...props} />;
             case 'print-label': return <PrintLabelPage {...props} />;
@@ -202,27 +420,30 @@ function App() {
             case 'print-salary-slip': return <PrintSalarySlipPage {...props} />;
             case 'print-service-invoice': return <ServiceInvoicePage {...props} />;
             case 'print-warranty-sticker': return <ServiceWarrantyStickerPage {...props} />;
-            
+
             default: return <DashboardPage {...props} />;
         }
     };
 
     return (
-        <Layout 
-            activePage={activePage} 
-            onNavigate={handleNavigate} 
+        <Layout
+            activePage={resolvedPage}
+            onNavigate={handleNavigate}
             isFullscreen={isFullscreen}
-            isSidebarOpen={isSidebarOpen} 
-            setSidebarOpen={setSidebarOpen}
             storeSettings={storeSettings}
         >
             <div className="w-full min-h-0">
-                {renderPage()}
-            </div>
-            
-            {/* Version Label Floating */}
-            <div className="fixed bottom-4 right-4 z-50 pointer-events-none opacity-20 group">
-                <span className="text-[10px] font-black text-slate-400 dark:text-slate-600 uppercase tracking-[0.2em] group-hover:opacity-100 transition-opacity">v1.1.4 (PRO MAX)</span>
+                <ErrorBoundary>
+                    <Suspense
+                        fallback={
+                            <div className="py-12 px-4 flex items-center justify-center">
+                                <LoadingState message="Memuat halaman..." />
+                            </div>
+                        }
+                    >
+                        {renderPage()}
+                    </Suspense>
+                </ErrorBoundary>
             </div>
         </Layout>
     );

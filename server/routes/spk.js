@@ -1,34 +1,17 @@
 'use strict';
 const express = require('express');
 const router = express.Router();
-const { masterPool } = require('../config/database');
+const { sqlCastUnsigned, sqlCurrentDate } = require('../config/database');
 const { verifyToken, requireRole } = require('../middleware/auth');
-const { z } = require('zod');
+const { validate } = require('../middleware/validate');
+const {
+    createSpkSchema,
+    updateSpkStatusSchema,
+    finalizeSpkSchema,
+    paySpkSchema,
+    handoverSpkSchema
+} = require('../validations/spkSchema');
 const crypto = require('crypto');
-
-// Validation Schema
-const spkSchema = z.object({
-    customer_id: z.string().optional().nullable(),
-    customer_name: z.string().min(1, "Nama pelanggan wajib diisi"),
-    customer_phone: z.string().optional().nullable(),
-    customer_company: z.string().optional().nullable(),
-    product_name: z.string().min(1, "Nama produk wajib diisi"),
-    product_qty: z.number().positive("Jumlah wajib positif").default(1),
-    product_unit: z.string().default('pcs'),
-    kategori: z.string().default('Cetak Offset'),
-    specs_material: z.string().optional().nullable(),
-    specs_finishing: z.string().optional().nullable(),
-    specs_notes: z.string().optional().nullable(),
-    biaya_cetak: z.number().min(0).default(0),
-    biaya_material: z.number().min(0).default(0),
-    biaya_finishing: z.number().min(0).default(0),
-    biaya_desain: z.number().min(0).default(0),
-    biaya_lainnya: z.number().min(0).default(0),
-    dp_amount: z.number().min(0).default(0),
-    priority: z.enum(['Rendah', 'Normal', 'Tinggi', 'Urgent']).default('Normal'),
-    assigned_to: z.string().optional().nullable(),
-    deadline: z.string().optional().nullable()
-});
 
 // 1. GET /api/spk
 router.get('/', verifyToken, async (req, res) => {
@@ -65,7 +48,7 @@ router.get('/', verifyToken, async (req, res) => {
 
         let countSql = `SELECT status, COUNT(*) as count FROM spk WHERE 1=1`;
         let totalSql = `SELECT COUNT(*) as total FROM spk WHERE 1=1`;
-        let countParams = [];
+        const countParams = [];
 
         if (req.query.kategori) {
             countSql += ' AND kategori = ?';
@@ -130,29 +113,28 @@ router.get('/:id', verifyToken, async (req, res) => {
 });
 
 // 3. POST /api/spk
-router.post('/', verifyToken, requireRole(['admin', 'kasir', 'operator']), async (req, res) => {
+router.post('/', verifyToken, requireRole(['admin', 'kasir', 'operator']), validate(createSpkSchema), async (req, res) => {
     const conn = await req.db.getConnection();
     try {
-        const validatedData = spkSchema.parse(req.body);
         const {
             customer_id, customer_name, customer_phone, customer_company,
             product_name, product_qty, product_unit, kategori,
             specs_material, specs_finishing, specs_notes,
             biaya_cetak, biaya_material, biaya_finishing, biaya_desain, biaya_lainnya,
             dp_amount, priority, assigned_to, deadline
-        } = validatedData;
+        } = req.body;
 
         await conn.beginTransaction();
-        const total_biaya = (biaya_cetak || 0) + (biaya_material || 0) + (biaya_finishing || 0) + (biaya_desain || 0) + (biaya_lainnya || 0);
-        const sisa_tagihan = total_biaya - (dp_amount || 0);
+        const total_biaya = (Number(biaya_cetak) || 0) + (Number(biaya_material) || 0) + (Number(biaya_finishing) || 0) + (Number(biaya_desain) || 0) + (Number(biaya_lainnya) || 0);
+        const sisa_tagihan = Math.max(0, total_biaya - (Number(dp_amount) || 0));
 
         const id = crypto.randomUUID();
         const year = new Date().getFullYear();
         const [maxRows] = await conn.query(
-            "SELECT MAX(CAST(SUBSTRING(spk_number, LENGTH(?) + 1) AS UNSIGNED)) as max_num FROM spk WHERE spk_number LIKE ?",
+            `SELECT MAX(${sqlCastUnsigned('SUBSTR(spk_number, LENGTH(?) + 1)')}) as max_num FROM spk WHERE spk_number LIKE ?`,
             [`SPK-${year}-`, `SPK-${year}-%`]
         );
-        const nextNum = String((maxRows[0].max_num || 0) + 1).padStart(5, '0');
+        const nextNum = String(((maxRows[0] && maxRows[0].max_num) || 0) + 1).padStart(5, '0');
         const spk_number = `SPK-${year}-${nextNum}`;
 
         await conn.query(`
@@ -188,27 +170,30 @@ router.post('/', verifyToken, requireRole(['admin', 'kasir', 'operator']), async
 });
 
 // 4. PATCH /api/spk/:id/status
-router.patch('/:id/status', verifyToken, requireRole(['admin', 'kasir', 'operator']), async (req, res) => {
+router.patch('/:id/status', verifyToken, requireRole(['admin', 'kasir', 'operator', 'desainer']), validate(updateSpkStatusSchema), async (req, res) => {
     const conn = await req.db.getConnection();
     try {
         await conn.beginTransaction();
         const { status } = req.body;
 
         const [current] = await conn.query('SELECT status FROM spk WHERE id = ?', [req.params.id]);
-        if (!current.length) return res.status(404).json({ message: 'SPK tidak ditemukan' });
+        if (!current.length) {
+            await conn.rollback();
+            return res.status(404).json({ message: 'SPK tidak ditemukan' });
+        }
 
         const oldStatus = current[0].status;
-        
+
         if (status === 'Selesai' || status === 'selesai') {
-            await conn.query('UPDATE spk SET status = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
+            await conn.query('UPDATE spk SET status = ?, completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
         } else {
-            await conn.query('UPDATE spk SET status = ? WHERE id = ?', [status, req.params.id]);
+            await conn.query('UPDATE spk SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, req.params.id]);
         }
 
         if (status === 'Batal' || status === 'batal') {
-            await conn.query("UPDATE design_assignments SET status = 'dibatalkan' WHERE task_id = ? AND status IN ('ditugaskan', 'dikerjakan')", [req.params.id]);
+            await conn.query("UPDATE design_assignments SET status = 'dibatalkan', updated_at = CURRENT_TIMESTAMP WHERE task_id = ? AND status IN ('ditugaskan', 'dikerjakan')", [req.params.id]);
         } else if (status === 'Selesai' || status === 'selesai') {
-            await conn.query("UPDATE design_assignments SET status = 'selesai' WHERE task_id = ? AND status IN ('ditugaskan', 'dikerjakan')", [req.params.id]);
+            await conn.query("UPDATE design_assignments SET status = 'selesai', updated_at = CURRENT_TIMESTAMP WHERE task_id = ? AND status IN ('ditugaskan', 'dikerjakan')", [req.params.id]);
         }
 
         await conn.query(
@@ -227,19 +212,19 @@ router.patch('/:id/status', verifyToken, requireRole(['admin', 'kasir', 'operato
 });
 
 // 5. PATCH /api/spk/:id/finalize
-router.patch('/:id/finalize', verifyToken, requireRole(['admin', 'kasir']), async (req, res) => {
+router.patch('/:id/finalize', verifyToken, requireRole(['admin', 'kasir']), validate(finalizeSpkSchema), async (req, res) => {
     try {
         const { biaya_cetak, biaya_material, biaya_finishing, biaya_desain, biaya_lainnya } = req.body;
         const [current] = await req.db.query('SELECT dp_amount FROM spk WHERE id = ?', [req.params.id]);
         if (!current.length) return res.status(404).json({ message: 'SPK tidak ditemukan' });
 
-        const total_biaya = (biaya_cetak || 0) + (biaya_material || 0) + (biaya_finishing || 0) + (biaya_desain || 0) + (biaya_lainnya || 0);
-        const sisa_tagihan = total_biaya - current[0].dp_amount;
+        const total_biaya = (Number(biaya_cetak) || 0) + (Number(biaya_material) || 0) + (Number(biaya_finishing) || 0) + (Number(biaya_desain) || 0) + (Number(biaya_lainnya) || 0);
+        const sisa_tagihan = Math.max(0, total_biaya - Number(current[0].dp_amount || 0));
 
         await req.db.query(`
             UPDATE spk SET biaya_cetak=?, biaya_material=?, biaya_finishing=?, biaya_desain=?, biaya_lainnya=?,
-            total_biaya=?, sisa_tagihan=? WHERE id=?
-        `, [biaya_cetak || 0, biaya_material || 0, biaya_finishing || 0, biaya_desain || 0, biaya_lainnya || 0, total_biaya, sisa_tagihan, req.params.id]);
+            total_biaya=?, sisa_tagihan=?, updated_at=CURRENT_TIMESTAMP WHERE id=?
+        `, [biaya_cetak, biaya_material, biaya_finishing, biaya_desain, biaya_lainnya, total_biaya, sisa_tagihan, req.params.id]);
 
         res.json({ message: 'Biaya akhir diperbarui', total_biaya, sisa_tagihan });
     } catch (error) {
@@ -248,37 +233,43 @@ router.patch('/:id/finalize', verifyToken, requireRole(['admin', 'kasir']), asyn
 });
 
 // 6. POST /api/spk/:id/pay
-router.post('/:id/pay', verifyToken, requireRole(['admin', 'kasir']), async (req, res) => {
+router.post('/:id/pay', verifyToken, requireRole(['admin', 'kasir']), validate(paySpkSchema), async (req, res) => {
     const conn = await req.db.getConnection();
     try {
         await conn.beginTransaction();
         const { amount, method, payment_type, bank_ref } = req.body;
 
         const [current] = await conn.query('SELECT sisa_tagihan, spk_number FROM spk WHERE id = ?', [req.params.id]);
-        if (!current.length) return res.status(404).json({ message: 'SPK tidak ditemukan' });
+        if (!current.length) {
+            await conn.rollback();
+            return res.status(404).json({ message: 'SPK tidak ditemukan' });
+        }
 
+        const numericAmount = Number(amount);
         await conn.query(
             'INSERT INTO spk_payments (spk_id, payment_type, method, amount, bank_ref, paid_by) VALUES (?, ?, ?, ?, ?, ?)',
-            [req.params.id, payment_type || 'Pelunasan', method || 'Tunai', amount, bank_ref || null, req.user.id]
+            [req.params.id, payment_type || 'Pelunasan', method || 'Tunai', numericAmount, bank_ref || null, req.user.id]
         );
 
-        const newSisa = Math.max(0, current[0].sisa_tagihan - amount);
-        await conn.query('UPDATE spk SET sisa_tagihan = ?, dp_amount = dp_amount + ? WHERE id = ?', [newSisa, amount, req.params.id]);
+        const newSisa = Math.max(0, Number(current[0].sisa_tagihan || 0) - numericAmount);
+        await conn.query(
+            'UPDATE spk SET sisa_tagihan = ?, dp_amount = dp_amount + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            [newSisa, numericAmount, req.params.id]
+        );
 
         await conn.query(
             'INSERT INTO spk_logs (spk_id, user_id, action, description, new_value) VALUES (?, ?, ?, ?, ?)',
-            [req.params.id, req.user.id, 'PAYMENT', `Pembayaran ${method}: Rp ${amount.toLocaleString('id-ID')}`, String(amount)]
+            [req.params.id, req.user.id, 'PAYMENT', `Pembayaran ${method}: Rp ${numericAmount.toLocaleString('id-ID')}`, String(numericAmount)]
         );
 
         if (newSisa <= 0) {
-            await conn.query("UPDATE spk SET status = 'Siap Diambil' WHERE id = ? AND status = 'Selesai'", [req.params.id]);
+            await conn.query("UPDATE spk SET status = 'Siap Diambil', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'Selesai'", [req.params.id]);
         }
 
-        const cashFlowId = 'cf-spk-' + Date.now();
-        const date = new Date().toISOString().split('T')[0];
+        const cashFlowId = 'cf-spk-' + crypto.randomUUID();
         await conn.query(
-            `INSERT INTO cash_flow (id, date, type, category, amount, description, reference_id) VALUES (?, ?, 'in', ?, ?, ?, ?)`,
-            [cashFlowId, date, payment_type === 'DP' ? 'DP SPK' : 'Pelunasan SPK', amount, `${payment_type || 'Pelunasan'} SPK ${current[0].spk_number}`, req.params.id]
+            `INSERT INTO cash_flow (id, date, type, category, amount, description, reference_id) VALUES (?, ${sqlCurrentDate()}, 'in', ?, ?, ?, ?)`,
+            [cashFlowId, payment_type === 'DP' ? 'DP SPK' : 'Pelunasan SPK', numericAmount, `${payment_type || 'Pelunasan'} SPK ${current[0].spk_number}`, req.params.id]
         );
 
         await conn.commit();
@@ -292,18 +283,24 @@ router.post('/:id/pay', verifyToken, requireRole(['admin', 'kasir']), async (req
 });
 
 // 7. POST /api/spk/:id/handover
-router.post('/:id/handover', verifyToken, requireRole(['admin', 'kasir']), async (req, res) => {
+router.post('/:id/handover', verifyToken, requireRole(['admin', 'kasir']), validate(handoverSpkSchema), async (req, res) => {
     const conn = await req.db.getConnection();
     try {
         await conn.beginTransaction();
         const { received_by_name, received_by_phone, signature_data, photo_evidence, notes } = req.body;
+
+        const [current] = await conn.query('SELECT id FROM spk WHERE id = ?', [req.params.id]);
+        if (!current.length) {
+            await conn.rollback();
+            return res.status(404).json({ message: 'SPK tidak ditemukan' });
+        }
 
         await conn.query(`
             INSERT INTO spk_handovers (spk_id, received_by_name, received_by_phone, signature_data, photo_evidence, notes, handed_by)
             VALUES (?, ?, ?, ?, ?, ?, ?)
         `, [req.params.id, received_by_name, received_by_phone || null, signature_data || null, photo_evidence || null, notes || null, req.user.id]);
 
-        await conn.query("UPDATE spk SET status = 'Diambil' WHERE id = ?", [req.params.id]);
+        await conn.query("UPDATE spk SET status = 'Diambil', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [req.params.id]);
 
         await conn.query(
             'INSERT INTO spk_logs (spk_id, user_id, action, description, new_value) VALUES (?, ?, ?, ?, ?)',
@@ -343,10 +340,17 @@ router.get('/payments/qris', verifyToken, async (req, res) => {
 });
 
 // DELETE SPK
-router.delete('/:id', verifyToken, async (req, res) => {
+router.delete('/:id', verifyToken, requireRole(['admin']), async (req, res) => {
     const conn = await req.db.getConnection();
     try {
         await conn.beginTransaction();
+        const [existing] = await conn.query('SELECT id FROM spk WHERE id = ?', [req.params.id]);
+        if (!existing.length) {
+            await conn.rollback();
+            return res.status(404).json({ message: 'SPK tidak ditemukan' });
+        }
+
+        await conn.query('DELETE FROM design_assignments WHERE task_id = ?', [req.params.id]);
         await conn.query('DELETE FROM spk_logs WHERE spk_id = ?', [req.params.id]);
         await conn.query('DELETE FROM spk_payments WHERE spk_id = ?', [req.params.id]);
         await conn.query('DELETE FROM spk_handovers WHERE spk_id = ?', [req.params.id]);

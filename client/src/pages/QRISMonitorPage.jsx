@@ -1,18 +1,16 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import api from '../services/api';
-import { formatRupiah, formatDateTime } from '../utils';
+import { formatRupiah } from '../utils';
+import PageHeader from '../components/ui/PageHeader';
+import StatStrip from '../components/ui/StatStrip';
+import DataToolbar from '../components/ui/DataToolbar';
+import CompactPagination from '../components/ui/CompactPagination';
+import ViewModeToggle from '../components/ui/ViewModeToggle';
+import LoadingState from '../components/ui/LoadingState';
+import ErrorState from '../components/ui/ErrorState';
 import {
-    FiWifi,
-    FiCheckCircle,
-    FiClock,
-    FiAlertTriangle,
-    FiDollarSign,
-    FiRefreshCw,
-    FiChevronLeft,
-    FiChevronRight,
-    FiSearch,
-    FiActivity,
-    FiZap
+    FiWifi, FiCheckCircle, FiClock, FiDollarSign,
+    FiRefreshCw, FiActivity, FiZap
 } from 'react-icons/fi';
 
 export default function QRISMonitorPage() {
@@ -20,26 +18,31 @@ export default function QRISMonitorPage() {
     const [search, setSearch] = useState('');
     const [filterStatus, setFilterStatus] = useState('all');
     const [page, setPage] = useState(1);
+    const [viewMode, setViewMode] = useState('card');
     const [lastRefresh, setLastRefresh] = useState(new Date());
+    const [loading, setLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
-    const PER_PAGE = 10;
+    const [error, setError] = useState(null);
+    const PER_PAGE = 15;
 
     const fetchLiveTransactions = useCallback(async () => {
         try {
             setIsRefreshing(true);
+            setError(null);
             const { data } = await api.get('/transactions');
             setTransactions(data);
             setLastRefresh(new Date());
         } catch (error) {
             console.error('Failed to fetch transactions', error);
+            setError('Gagal memuat data transaksi QRIS.');
         } finally {
+            setLoading(false);
             setIsRefreshing(false);
         }
     }, []);
 
-    // Simulate live refresh from Backend every 10s
     useEffect(() => {
-        fetchLiveTransactions(); // Initial fetch
+        fetchLiveTransactions();
         const interval = setInterval(() => {
             fetchLiveTransactions();
         }, 10000);
@@ -47,7 +50,6 @@ export default function QRISMonitorPage() {
     }, [fetchLiveTransactions]);
 
     const qrisTransactions = useMemo(() => {
-        // Filter out those with payment_type matching 'qris', 'gopay', 'dana', 'bank', etc.
         return transactions.filter(t => (t.paymentType || t.payment_type || '').toLowerCase().includes('qris'));
     }, [transactions]);
 
@@ -57,8 +59,6 @@ export default function QRISMonitorPage() {
             const invoice = (t.invoiceNo || t.invoice_no || '').toLowerCase();
             const customer = (t.customerName || t.customer_name || '').toLowerCase();
             const matchSearch = !q || invoice.includes(q) || customer.includes(q);
-
-            // Paid threshold is either 'paid' or payment matches backend rules
             const isSuccess = t.status === 'paid' || t.paid >= t.total;
 
             if (filterStatus === 'success') return matchSearch && isSuccess;
@@ -67,163 +67,164 @@ export default function QRISMonitorPage() {
         }).sort((a, b) => new Date(b.date || b.created_at) - new Date(a.date || a.created_at));
     }, [qrisTransactions, search, filterStatus]);
 
-    const totalPages = Math.ceil(filtered.length / PER_PAGE);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
     const paginated = filtered.slice((page - 1) * PER_PAGE, page * PER_PAGE);
 
     const totalAmount = qrisTransactions.reduce((s, t) => s + (t.total || 0), 0);
     const successCount = qrisTransactions.filter(t => t.status === 'paid' || t.paid >= t.total).length;
     const pendingCount = qrisTransactions.filter(t => t.status !== 'paid' && t.paid < t.total).length;
 
-    const handleRefresh = () => {
-        fetchLiveTransactions();
-    };
-
-    const handleSearch = (v) => { setSearch(v); setPage(1); };
-    const handleFilter = (v) => { setFilterStatus(v); setPage(1); };
-
     return (
-        <div className="p-4 sm:p-8 space-y-8 font-display bg-slate-50/30 dark:bg-transparent min-h-screen">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
-                <div>
-                    <h1 className="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-3">
-                        <span className="p-2.5 bg-blue-600 rounded-xl text-white shadow-lg shadow-blue-100 dark:shadow-none"><FiWifi className="animate-pulse" /></span>
-                        Monitoring QRIS
-                    </h1>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-2 ml-1 italic opacity-75">Real-time Digital Payment Settlement Monitor</p>
-                </div>
-
-                <div className="flex items-center gap-4 w-full sm:w-auto">
-                    <div className="flex items-center gap-3 px-4 py-2.5 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-800/50 rounded-2xl shadow-sm text-[10px] font-black text-emerald-600 uppercase tracking-widest flex-1 sm:flex-none">
-                        <div className="size-2 bg-emerald-500 rounded-full animate-ping"></div>
-                        Live • {lastRefresh.toLocaleTimeString('id-ID')}
-                    </div>
-                    <button
-                        onClick={handleRefresh}
-                        disabled={isRefreshing}
-                        className="p-3 bg-white dark:bg-slate-900 text-slate-400 hover:text-blue-600 rounded-2xl border border-slate-200 dark:border-slate-800 transition-all shadow-sm group disabled:opacity-50"
-                    >
-                        <FiRefreshCw className={`transition-transform duration-500 ${isRefreshing ? 'animate-spin' : 'group-hover:rotate-180'}`} />
-                    </button>
-                </div>
-            </div>
-
-            {/* Stats */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-                {[
-                    { label: 'Total QRIS Masuk', value: formatRupiah(totalAmount), icon: <FiDollarSign />, color: 'blue', sub: 'Gross Settlement' },
-                    { label: 'Sukses', value: successCount, icon: <FiCheckCircle />, color: 'emerald', sub: 'Verified Payments' },
-                    { label: 'Pending', value: pendingCount, icon: <FiClock />, color: 'amber', sub: 'Awaiting Settlement' },
-                ].map((s, idx) => (
-                    <div key={idx} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm group hover:shadow-md transition-all">
-                        <div className="flex justify-between items-start mb-4">
-                            <div className={`p-3 rounded-2xl transition-transform group-hover:scale-110 ${s.color === 'blue' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' :
-                                s.color === 'emerald' ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600' :
-                                    'bg-amber-50 dark:bg-amber-900/20 text-amber-600'
-                                }`}>
-                                {s.icon}
-                            </div>
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{s.sub}</span>
+        <div className="p-3 sm:p-5 space-y-4 max-w-[1600px] mx-auto">
+            <PageHeader
+                icon={<FiWifi />}
+                title="Monitoring QRIS"
+                subtitle="Real-time digital payment settlement monitor"
+                actions={
+                    <>
+                        <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/50 rounded-lg text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                            <span className="size-2 bg-emerald-500 rounded-full animate-pulse" />
+                            Live • {lastRefresh.toLocaleTimeString('id-ID')}
                         </div>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 opacity-75">{s.label}</p>
-                        <h4 className="text-2xl font-black text-slate-900 dark:text-white tracking-tighter italic">
-                            {typeof s.value === 'number' ? String(s.value).padStart(2, '0') : s.value}
-                        </h4>
-                    </div>
-                ))}
-            </div>
+                        <button
+                            onClick={fetchLiveTransactions}
+                            disabled={isRefreshing}
+                            className="p-2 bg-white dark:bg-slate-800 text-slate-500 hover:text-blue-600 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors disabled:opacity-50 cursor-pointer"
+                            title="Segarkan"
+                        >
+                            <FiRefreshCw size={15} className={isRefreshing ? 'animate-spin' : ''} />
+                        </button>
+                    </>
+                }
+            />
 
-            {/* Main Table Card */}
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                {/* Filter Bar */}
-                <div className="p-6 border-b border-slate-50 dark:border-slate-800 flex flex-col lg:flex-row gap-6 bg-slate-50/30 dark:bg-slate-800/20">
-                    <div className="relative group flex-1 max-w-md">
-                        <div className="absolute inset-y-0 left-0 pl-1 flex items-center pointer-events-none transition-transform group-focus-within:translate-x-1">
-                            <div className="p-2 border border-transparent group-focus-within:text-blue-600 text-slate-400">
-                                <FiSearch size={16} />
+            <StatStrip
+                columns={3}
+                items={[
+                    { label: 'Total QRIS Masuk', value: formatRupiah(totalAmount), sub: 'Gross Settlement', icon: <FiDollarSign />, tone: 'blue' },
+                    { label: 'Sukses', value: String(successCount).padStart(2, '0'), sub: 'Verified Payments', icon: <FiCheckCircle />, tone: 'emerald' },
+                    { label: 'Pending', value: String(pendingCount).padStart(2, '0'), sub: 'Awaiting Settlement', icon: <FiClock />, tone: 'amber' },
+                ]}
+            />
+
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="p-3.5 border-b border-slate-100 dark:border-slate-800">
+                    <DataToolbar
+                        search={search}
+                        onSearchChange={v => { setSearch(v); setPage(1); }}
+                        searchPlaceholder="Cari nomor invoice atau pelanggan..."
+                        rightSlot={
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <div className="flex items-center gap-1.5">
+                                    {[
+                                        { key: 'all', label: 'Semua' },
+                                        { key: 'success', label: `Sukses (${successCount})` },
+                                        { key: 'pending', label: `Pending (${pendingCount})` },
+                                    ].map(f => (
+                                        <button
+                                            key={f.key}
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${filterStatus === f.key ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}`}
+                                            onClick={() => { setFilterStatus(f.key); setPage(1); }}
+                                        >
+                                            {f.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
                             </div>
-                        </div>
-                        <input
-                            className="block w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl py-3.5 pl-11 pr-4 text-xs font-bold placeholder:text-slate-400 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all"
-                            placeholder="Cari nomor invoice atau pelanggan..."
-                            value={search}
-                            onChange={e => handleSearch(e.target.value)}
-                        />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        {[
-                            { key: 'all', label: 'Semua Transaksi' },
-                            { key: 'success', label: `Sukses (${successCount})` },
-                            { key: 'pending', label: `Pending (${pendingCount})` },
-                        ].map(f => (
-                            <button
-                                key={f.key}
-                                className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${filterStatus === f.key ? 'bg-blue-600 text-white border-blue-500 shadow-lg shadow-blue-500/20' : 'bg-white dark:bg-slate-800 text-slate-400 border-slate-100 dark:border-slate-700 hover:border-blue-500 hover:text-blue-600'}`}
-                                onClick={() => handleFilter(f.key)}
-                            >
-                                {f.label}
-                            </button>
-                        ))}
-                    </div>
+                        }
+                    />
                 </div>
 
-                {/* Table Area */}
-                <div className="overflow-auto">
-                    {paginated.length === 0 ? (
-                        <div className="py-24 text-center">
-                            <FiActivity size={48} className="mx-auto mb-4 text-slate-200 dark:text-slate-800" />
-                            <p className="text-xs font-black text-slate-400 uppercase tracking-[0.2em] italic">Tidak ada log transaksi QRIS</p>
+                <div className="overflow-x-auto">
+                    {error && <ErrorState message={error} onRetry={fetchLiveTransactions} className="m-3.5" />}
+                    {loading ? (
+                        <LoadingState variant="skeleton" rows={4} className="p-3.5" />
+                    ) : paginated.length === 0 ? (
+                        <div className="py-12 text-center">
+                            <FiActivity size={28} className="mx-auto mb-2 text-slate-300 dark:text-slate-700" />
+                            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Tidak ada log transaksi QRIS</p>
+                        </div>
+                    ) : viewMode === 'card' ? (
+                        <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                            {paginated.map(t => {
+                                const isSuccess = t.status === 'paid' || t.paid >= t.total;
+                                const time = new Date(t.date || t.created_at);
+                                return (
+                                    <div
+                                        key={t.id}
+                                        className="bg-slate-50/70 dark:bg-slate-900/50 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 flex flex-col justify-between gap-2.5 hover:border-blue-400/70 dark:hover:border-blue-500/50 transition-colors"
+                                    >
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <span className="text-xs font-bold text-blue-600 dark:text-blue-400 tabular-nums">{t.invoiceNo || t.invoice_no}</span>
+                                                {isSuccess ? (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 shrink-0">
+                                                        <FiCheckCircle size={10} /> Terverifikasi
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 shrink-0">
+                                                        <FiClock size={10} /> Menunggu
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{t.customerName || t.customer_name || 'Pelanggan Umum'}</h4>
+                                            <p className="text-[11px] text-slate-400 tabular-nums">
+                                                {time.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · {time.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })}
+                                            </p>
+                                        </div>
+                                        <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
+                                            <span className="text-[11px] text-slate-500 truncate">Kasir: {t.userName || t.user_name || '-'}</span>
+                                            <span className="text-sm font-bold text-blue-600 tabular-nums shrink-0">{formatRupiah(t.total)}</span>
+                                        </div>
+                                    </div>
+                                );
+                            })}
                         </div>
                     ) : (
-                        <table className="w-full">
-                            <thead>
-                                <tr className="text-left bg-slate-50/50 dark:bg-slate-800/50">
-                                    <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Timestamp</th>
-                                    <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Invoice</th>
-                                    <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Pelanggan</th>
-                                    <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Settlement</th>
-                                    <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Status Hub</th>
-                                    <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Petugas</th>
+                        <table className="w-full text-left border-collapse md:min-w-[740px]">
+                            <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
+                                <tr>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Timestamp</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Invoice</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Pelanggan</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right">Settlement</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider">Status</th>
+                                    <th className="py-2.5 px-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right">Petugas</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {paginated.map(t => {
                                     const isSuccess = t.status === 'paid' || t.paid >= t.total;
                                     const time = new Date(t.date || t.created_at);
                                     return (
-                                        <tr key={t.id} className="group hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors">
-                                            <td className="px-6 py-4">
-                                                <div className="flex flex-col">
-                                                    <span className="text-xs font-black text-slate-900 dark:text-white">{time.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-                                                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{time.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })}</span>
-                                                </div>
+                                        <tr key={t.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors">
+                                            <td className="py-2.5 px-3 text-xs tabular-nums">
+                                                <span className="font-bold text-slate-900 dark:text-white">{time.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+                                                <span className="text-[11px] text-slate-400 ml-1.5">{time.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })}</span>
                                             </td>
-                                            <td className="px-6 py-4">
-                                                <span className="text-[11px] font-mono font-black text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 px-2.5 py-1.5 rounded-lg border border-blue-100 dark:border-blue-800/50">
-                                                    {t.invoiceNo || t.invoice_no}
-                                                </span>
+                                            <td className="py-2.5 px-3">
+                                                <span className="text-xs font-bold text-blue-600 dark:text-blue-400 tabular-nums">{t.invoiceNo || t.invoice_no}</span>
                                             </td>
-                                            <td className="px-6 py-4">
-                                                <p className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-tight">{t.customerName || t.customer_name || 'Pelanggan Umum'}</p>
+                                            <td className="py-2.5 px-3 text-xs font-semibold text-slate-900 dark:text-white">
+                                                {t.customerName || t.customer_name || 'Pelanggan Umum'}
                                             </td>
-                                            <td className="px-6 py-4 text-right">
-                                                <p className="text-xs font-black text-blue-600 italic tracking-tighter">
-                                                    {formatRupiah(t.total)}
-                                                </p>
+                                            <td className="py-2.5 px-3 text-right text-xs font-bold text-blue-600 tabular-nums">
+                                                {formatRupiah(t.total)}
                                             </td>
-                                            <td className="px-6 py-4">
+                                            <td className="py-2.5 px-3">
                                                 {isSuccess ? (
-                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-800/30">
-                                                        <FiCheckCircle size={12} /> Terverifikasi
+                                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400">
+                                                        <FiCheckCircle size={11} /> Terverifikasi
                                                     </span>
                                                 ) : (
-                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-800/30">
-                                                        <FiClock size={12} /> Menunggu ({t.status})
+                                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400">
+                                                        <FiClock size={11} /> Menunggu ({t.status})
                                                     </span>
                                                 )}
                                             </td>
-                                            <td className="px-6 py-4 text-right">
-                                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t.userName || t.user_name || '-'}</span>
+                                            <td className="py-2.5 px-3 text-right text-xs text-slate-500">
+                                                {t.userName || t.user_name || '-'}
                                             </td>
                                         </tr>
                                     );
@@ -233,41 +234,22 @@ export default function QRISMonitorPage() {
                     )}
                 </div>
 
-                {/* Pagination */}
-                {filtered.length > PER_PAGE && (
-                    <div className="p-6 bg-slate-50/30 dark:bg-slate-800/30 border-t border-slate-50 dark:border-slate-800 flex items-center justify-between gap-4">
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                            Displaying {(page - 1) * PER_PAGE + 1}–{Math.min(page * PER_PAGE, filtered.length)} of {filtered.length} logs
-                        </p>
-                        <div className="flex items-center gap-2">
-                            <button
-                                onClick={() => setPage(p => Math.max(1, p - 1))}
-                                disabled={page === 1}
-                                className="size-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all shadow-sm text-slate-600 dark:text-slate-400"
-                            >
-                                <FiChevronLeft size={18} />
-                            </button>
-                            <span className="text-xs font-black min-w-[3rem] text-center dark:text-white">
-                                {page} <span className="text-slate-400">/</span> {totalPages}
-                            </span>
-                            <button
-                                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                                disabled={page === totalPages}
-                                className="size-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all shadow-sm text-slate-600 dark:text-slate-400"
-                            >
-                                <FiChevronRight size={18} />
-                            </button>
-                        </div>
+                {filtered.length > 0 && (
+                    <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-slate-800">
+                        <CompactPagination
+                            page={page}
+                            totalPages={totalPages}
+                            totalItems={filtered.length}
+                            perPage={PER_PAGE}
+                            onPageChange={setPage}
+                            itemLabel="transaksi QRIS"
+                        />
                     </div>
                 )}
 
-                {/* Footer Status */}
-                <div className="p-4 bg-slate-900 flex flex-col sm:flex-row justify-between items-center gap-4 text-center sm:text-left">
-                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">Monitoring System Operational — Total {qrisTransactions.length} Settlements Recorded</p>
-                    <div className="flex items-center gap-2">
-                        <FiZap className="text-blue-500 animate-pulse" />
-                        <span className="text-[9px] font-black text-blue-500 uppercase tracking-widest italic opacity-75">Auto-Refresh Engine V4.0 Active</span>
-                    </div>
+                <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 flex flex-wrap justify-between items-center gap-2 text-[11px] text-slate-500">
+                    <span>Total {qrisTransactions.length} settlement QRIS tercatat</span>
+                    <span className="inline-flex items-center gap-1 text-blue-600 font-semibold"><FiZap size={12} /> Auto-refresh 10 detik aktif</span>
                 </div>
             </div>
         </div>

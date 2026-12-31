@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
+import { formatDate, formatTime } from '../utils';
 
 export default function PrintSPKPage({ onNavigate, ...props }) {
     const spkId = props.pageState?.spkId || props.spkId;
@@ -88,17 +89,6 @@ export default function PrintSPKPage({ onNavigate, ...props }) {
         };
     }, []);
 
-    const formatDate = (d, withTime = false) => {
-        if (!d) return '-';
-        const dateObj = new Date(d);
-        const dateStr = dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
-        if (withTime) {
-            const timeStr = dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-            return { dateStr, timeStr };
-        }
-        return dateStr;
-    };
-
     if (loading) {
         return (
             <div className="flex items-center justify-center min-h-screen">
@@ -117,8 +107,10 @@ export default function PrintSPKPage({ onNavigate, ...props }) {
         );
     }
 
-    const { dateStr: deadlineDate, timeStr: deadlineTime } = formatDate(spk.deadline, true);
-    const { dateStr: printDate, timeStr: printTime } = formatDate(new Date(), true);
+    const deadlineDate = formatDate(spk.deadline);
+    const deadlineTime = formatTime(spk.deadline);
+    const printDate = formatDate(new Date());
+    const printTime = formatTime(new Date());
 
     return (
         <div className="bg-slate-50 dark:bg-transparent font-[Inter] text-slate-900 dark:text-slate-100 min-h-screen p-4 md:p-8 flex flex-col items-center gap-4 transition-colors duration-300">

@@ -41,10 +41,18 @@ router.get('/stats', verifyToken, async (req, res) => {
             "SELECT COUNT(id) as count FROM products WHERE stock <= IFNULL(min_stock, 0)"
         );
 
+        const toLocalDateStr = (dateVal) => {
+            const d = new Date(dateVal);
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        };
+
         // 6. Analytics Data (Last 30 days - Tenant Scope)
         const thirtyDaysAgo = new Date();
         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-        const startDate = thirtyDaysAgo.toISOString().split('T')[0];
+        const startDate = toLocalDateStr(thirtyDaysAgo);
 
         const [periodTrx] = await req.db.query(
             "SELECT DATE(t.date) as date, SUM(CASE WHEN t.status IN ('paid', 'completed') THEN t.total ELSE t.paid END) as total FROM transactions t WHERE t.date >= ? GROUP BY DATE(t.date) ORDER BY DATE(t.date)",
@@ -54,7 +62,7 @@ router.get('/stats', verifyToken, async (req, res) => {
         // Map data
         const dataMap = {};
         periodTrx.forEach(row => {
-            const dateStr = new Date(row.date).toISOString().split('T')[0];
+            const dateStr = toLocalDateStr(row.date);
             dataMap[dateStr] = parseFloat(row.total || 0);
         });
 
@@ -63,7 +71,7 @@ router.get('/stats', verifyToken, async (req, res) => {
         for (let i = 29; i >= 0; i--) {
             const d = new Date();
             d.setDate(d.getDate() - i);
-            const dateStr = d.toISOString().split('T')[0];
+            const dateStr = toLocalDateStr(d);
 
             const dataPoint = {
                 label: i < 7 ? d.toLocaleDateString('id-ID', { weekday: 'short' }).toUpperCase() : `${d.getDate()}/${d.getMonth() + 1}`,
