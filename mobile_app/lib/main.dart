@@ -6,6 +6,7 @@ import 'screens/home_shell.dart';
 import 'services/api_service.dart';
 import 'services/session_store.dart';
 import 'theme/app_theme.dart';
+import 'widgets/update_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,10 +22,12 @@ class PosPercetakanApp extends StatefulWidget {
 }
 
 class _PosPercetakanAppState extends State<PosPercetakanApp> {
+  final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   final SessionStore _store = SessionStore();
   late final ApiService _api = ApiService(_store);
 
   bool _bootstrapping = true;
+  bool _updateChecked = false;
   ShopInfo? _shop;
   UserInfo? _user;
 
@@ -46,6 +49,15 @@ class _PosPercetakanAppState extends State<PosPercetakanApp> {
         }
         _bootstrapping = false;
       });
+      if (!_updateChecked) {
+        _updateChecked = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final ctx = _navKey.currentContext;
+          if (ctx != null) {
+            UpdateDialog.checkAndPrompt(ctx, silent: true);
+          }
+        });
+      }
     }
   }
 
@@ -62,6 +74,7 @@ class _PosPercetakanAppState extends State<PosPercetakanApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navKey,
       title: 'POS Percetakan',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),

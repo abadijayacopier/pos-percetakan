@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/app_updater.dart';
 import '../theme/app_theme.dart';
+import '../widgets/update_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   final ApiService api;
@@ -23,6 +25,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   String _serverUrl = '';
+  String _appVersion = '-';
   bool _isDemo = false;
   String? _healthStatus;
 
@@ -35,10 +38,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _load() async {
     final url = await widget.api.store.getBaseUrl();
     final demo = await widget.api.store.isDemoMode();
+    final ver = await AppUpdater.getCurrentVersionLabel();
     if (mounted) {
       setState(() {
         _serverUrl = url;
         _isDemo = demo;
+        _appVersion = ver;
       });
     }
   }
@@ -135,6 +140,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: const Text('Cek Koneksi Vercel & Neon'),
                   subtitle: Text(_healthStatus ?? 'Ketuk untuk memverifikasi /api/health'),
                   onTap: _testConnection,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.system_update_rounded, color: AppTheme.info),
+                  title: const Text('Cek Update Aplikasi'),
+                  subtitle: Text('Versi terpasang: $_appVersion'),
+                  onTap: () => UpdateDialog.checkAndPrompt(context, silent: false),
                 ),
               ],
             ),
