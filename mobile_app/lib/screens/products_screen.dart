@@ -6,8 +6,9 @@ import '../utils/formatters.dart';
 
 class ProductsScreen extends StatefulWidget {
   final ApiService api;
+  final bool canEdit;
 
-  const ProductsScreen({super.key, required this.api});
+  const ProductsScreen({super.key, required this.api, this.canEdit = true});
 
   @override
   State<ProductsScreen> createState() => _ProductsScreenState();
@@ -157,13 +158,15 @@ class _ProductsScreenState extends State<ProductsScreen> {
           IconButton(onPressed: () => _load(_searchCtrl.text), icon: const Icon(Icons.refresh_rounded)),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showAddProduct,
-        backgroundColor: AppTheme.primary,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Produk Baru'),
-      ),
+      floatingActionButton: widget.canEdit
+          ? FloatingActionButton.extended(
+              onPressed: _showAddProduct,
+              backgroundColor: AppTheme.primary,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text('Produk Baru'),
+            )
+          : null,
       body: Column(
         children: [
           Padding(

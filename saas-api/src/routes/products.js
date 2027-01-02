@@ -4,7 +4,7 @@ const express = require('express');
 const { z } = require('zod');
 const router = express.Router();
 const { withTenant } = require('../config/db');
-const { verifyToken } = require('../middleware/auth');
+const { verifyToken, requireRole } = require('../middleware/auth');
 
 const productSchema = z.object({
   code: z.string().min(1).max(60).optional(),
@@ -76,7 +76,7 @@ router.get('/', verifyToken, async (req, res, next) => {
   }
 });
 
-router.post('/', verifyToken, async (req, res, next) => {
+router.post('/', verifyToken, requireRole(['owner', 'admin']), async (req, res, next) => {
   try {
     const body = productSchema.parse(req.body);
     const code = body.code || `PRD-${Date.now().toString(36).toUpperCase()}`;
@@ -111,7 +111,7 @@ router.post('/', verifyToken, async (req, res, next) => {
   }
 });
 
-router.put('/:id', verifyToken, async (req, res, next) => {
+router.put('/:id', verifyToken, requireRole(['owner', 'admin']), async (req, res, next) => {
   try {
     const body = productSchema.partial().parse(req.body);
     const updated = await withTenant(req.tenantSchema, async (client) => {
@@ -156,7 +156,7 @@ router.put('/:id', verifyToken, async (req, res, next) => {
   }
 });
 
-router.delete('/:id', verifyToken, async (req, res, next) => {
+router.delete('/:id', verifyToken, requireRole(['owner', 'admin']), async (req, res, next) => {
   try {
     const deleted = await withTenant(req.tenantSchema, async (client) => {
       const r = await client.query('DELETE FROM products WHERE id = $1 RETURNING id', [req.params.id]);

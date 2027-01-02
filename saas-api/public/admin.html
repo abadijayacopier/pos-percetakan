@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Platform Admin — POS Percetakan SaaS</title>
+  <style>
+    :root {
+      --primary: #137fec;
+      --primary-dark: #0b5fb8;
+      --bg: #f1f5f9;
+      --card: #fff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+    .hidden { display: none !important; }
+    button, input, select, textarea { font-family: inherit; font-size: 14px; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 10px; border: 1px solid transparent; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-outline { background: #fff; color: var(--primary); border-color: var(--primary); }
+    .btn-ok { background: #dcfce7; color: #166534; }
+    .btn-danger { background: #fee2e2; color: #991b1b; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 12px; font-weight: 600; color: var(--muted); }
+    .field input, .field select, .field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+    .alert { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; }
+    .alert-err { background: #fee2e2; color: #991b1b; }
+    .alert-ok { background: #dcfce7; color: #166534; }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .badge-active { background: #dcfce7; color: #166534; }
+    .badge-suspended { background: #fee2e2; color: #991b1b; }
+    .badge-expired { background: #fef3c7; color: #92400e; }
+    .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .auth-card { width: 100%; max-width: 420px; padding: 28px; }
+    .header { background: #0f172a; color: #fff; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
+    .wrap { max-width: 1240px; margin: 0 auto; padding: 20px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab-btn { padding: 9px 16px; border-radius: 10px; border: 1px solid var(--border); background: #fff; font-weight: 600; cursor: pointer; color: var(--muted); }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .kpi-val { font-size: 24px; font-weight: 800; margin-top: 6px; }
+    .kpi-lbl { font-size: 12px; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { font-size: 11px; text-transform: uppercase; color: var(--muted); }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <!-- LOGIN / BOOTSTRAP -->
+  <div id="adminAuth" class="auth-wrap">
+    <div class="card auth-card">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px">
+        <div style="width:44px;height:44px;border-radius:12px;background:#0f172a;color:#fff;display:grid;place-items:center;font-size:22px">🛡️</div>
+        <div>
+          <h2 id="authTitle">Panel Pemilik Platform</h2>
+          <p id="authSub" style="font-size:12px;color:var(--muted)">Kelola toko SaaS, langganan & server</p>
+        </div>
+      </div>
+      <div id="authMsg" class="alert alert-err hidden"></div>
+      <form onsubmit="submitAdminAuth(event)">
+        <div id="setupNameField" class="field hidden"><label>Nama Pemilik Platform</label><input id="aName" value="Pemilik Platform" /></div>
+        <div class="field"><label>Email Admin</label><input id="aEmail" type="email" required /></div>
+        <div class="field"><label>Password</label><input id="aPassword" type="password" required minlength="6" /></div>
+        <button type="submit" class="btn btn-primary" style="width:100%" id="authBtn">Masuk Panel Admin</button>
+      </form>
+      <div style="margin-top:14px;text-align:center;font-size:12px"><a href="/" style="color:var(--primary);text-decoration:none">← Kembali ke Web Kasir</a></div>
+    </div>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div id="adminApp" class="hidden">
+    <header class="header">
+      <div><strong>🛡️ Platform Admin — POS Percetakan SaaS</strong><div style="font-size:11px;color:#94a3b8" id="adminWho"></div></div>
+      <div style="display:flex;gap:8px">
+        <a href="/" class="btn btn-sm" style="background:#1e293b;color:#fff;text-decoration:none">Web Kasir</a>
+        <button class="btn btn-sm btn-danger" onclick="adminLogout()">Keluar</button>
+      </div>
+    </header>
+
+    <div class="wrap">
+      <div class="grid-4" id="kpiRow"></div>
+
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('shops', this)">🏪 Kelola Toko</button>
+        <button class="tab-btn" onclick="switchTab('payments', this)">💳 Pembayaran Langganan</button>
+        <button class="tab-btn" onclick="switchTab('settings', this)">🖥️ Server & Platform</button>
+      </div>
+
+      <div id="tabContent"></div>
+    </div>
+  </div>
+
+  <script>
+    const fmtRp = (n) => 'Rp ' + Math.round(Number(n || 0)).toLocaleString('id-ID');
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    const fmtDate = (d) => d ? new Date(d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+
+    let adminState = {
+      needsSetup: false,
+      token: localStorage.getItem('super_admin_token'),
+      admin: JSON.parse(localStorage.getItem('super_admin_info') || 'null'),
+      tab: 'shops',
+      shops: [],
+    };
+
+    async function api(path, opts = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      if (adminState.token) headers.Authorization = `Bearer ${adminState.token}`;
+      const res = await fetch(path, { ...opts, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || `Error HTTP ${res.status}`);
+      return data;
+    }
+
+    async function init() {
+      if (adminState.token && adminState.admin) {
+        return showDashboard();
+      }
+      try {
+        const res = await fetch('/api/super-admin/needs-setup').then((r) => r.json());
+        adminState.needsSetup = !!res.needsSetup;
+        if (adminState.needsSetup) {
+          document.getElementById('authTitle').textContent = 'Buat Akun Super Admin Pertama';
+          document.getElementById('authSub').textContent = 'Halaman ini terkunci otomatis setelah akun pertama dibuat.';
+          document.getElementById('setupNameField').classList.remove('hidden');
+          document.getElementById('authBtn').textContent = 'Buat Akun Pemilik Platform';
+        }
+      } catch (_) {}
+    }
+
+    async function submitAdminAuth(e) {
+      e.preventDefault();
+      const msg = document.getElementById('authMsg');
+      msg.classList.add('hidden');
+      try {
+        const endpoint = adminState.needsSetup ? '/api/super-admin/bootstrap' : '/api/super-admin/login';
+        const body = {
+          email: document.getElementById('aEmail').value,
+          password: document.getElementById('aPassword').value,
+          ...(adminState.needsSetup ? { name: document.getElementById('aName').value } : {}),
+        };
+        const data = await api(endpoint, { method: 'POST', body: JSON.stringify(body) });
+        adminState.token = data.token;
+        adminState.admin = data.admin;
+        localStorage.setItem('super_admin_token', data.token);
+        localStorage.setItem('super_admin_info', JSON.stringify(data.admin));
+        showDashboard();
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.classList.remove('hidden');
+      }
+    }
+
+    function adminLogout() {
+      localStorage.removeItem('super_admin_token');
+      localStorage.removeItem('super_admin_info');
+      adminState.token = null; adminState.admin = null;
+      document.getElementById('adminApp').classList.add('hidden');
+      document.getElementById('adminAuth').classList.remove('hidden');
+    }
+
+    async function showDashboard() {
+      document.getElementById('adminAuth').classList.add('hidden');
+      document.getElementById('adminApp').classList.remove('hidden');
+      document.getElementById('adminWho').textContent = `${adminState.admin.name} • ${adminState.admin.email}`;
+      await loadStats();
+      loadTab();
+    }
+
+    async function loadStats() {
+      const s = await api('/api/super-admin/stats');
+      document.getElementById('kpiRow').innerHTML = `
+        <div class="card"><div class="kpi-lbl">Total Toko Terdaftar</div><div class="kpi-val">${s.totalShops}</div></div>
+        <div class="card"><div class="kpi-lbl">Toko Aktif</div><div class="kpi-val" style="color:var(--success)">${s.activeShops}</div></div>
+        <div class="card"><div class="kpi-lbl">Suspended / Expired</div><div class="kpi-val" style="color:var(--danger)">${s.suspendedShops + s.expiredShops}</div></div>
+        <div class="card"><div class="kpi-lbl">Pendapatan Langganan</div><div class="kpi-val" style="color:var(--primary)">${fmtRp(s.totalRevenue)}</div></div>
+      `;
+    }
+
+    function switchTab(tab, btn) {
+      adminState.tab = tab;
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      loadTab();
+    }
+
+    async function loadTab() {
+      const root = document.getElementById('tabContent');
+      root.innerHTML = '<div class="card" style="color:var(--muted)">Memuat...</div>';
+      try {
+        if (adminState.tab === 'shops') await renderShops(root);
+        else if (adminState.tab === 'payments') await renderPayments(root);
+        else if (adminState.tab === 'settings') await renderSettings(root);
+      } catch (err) {
+        root.innerHTML = `<div class="alert alert-err">${esc(err.message)}</div>`;
+      }
+    }
+
+    async function renderShops(root) {
+      adminState.shops = await api('/api/super-admin/shops');
+      root.innerHTML = `
+        <div class="card" style="margin-bottom:16px">
+          <h4 style="margin-bottom:12px">Daftarkan Toko Baru (Auto Schema Neon)</h4>
+          <form onsubmit="createShop(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end">
+            <div class="field" style="margin:0"><label>Nama Toko</label><input id="nsName" required /></div>
+            <div class="field" style="margin:0"><label>Kode Toko</label><input id="nsCode" placeholder="otomatis" /></div>
+            <div class="field" style="margin:0"><label>Pemilik</label><input id="nsOwner" required /></div>
+            <div class="field" style="margin:0"><label>Email</label><input id="nsEmail" type="email" required /></div>
+            <div class="field" style="margin:0"><label>Username</label><input id="nsUser" required value="admin" /></div>
+            <div class="field" style="margin:0"><label>Password</label><input id="nsPass" type="password" required minlength="6" /></div>
+            <div class="field" style="margin:0"><label>Paket</label><select id="nsPlan"><option value="trial">Trial</option><option value="basic">Basic</option><option value="pro">Pro</option><option value="enterprise">Enterprise</option></select></div>
+            <button type="submit" class="btn btn-primary">+ Buat Toko</button>
+          </form>
+        </div>
+        <div class="card" style="overflow-x:auto">
+          <table>
+            <thead><tr><th>Toko</th><th>Kode / Schema DB</th><th>Pemilik</th><th>Paket</th><th>Status</th><th>Berakhir</th><th>Aksi</th></tr></thead>
+            <tbody>${adminState.shops.map((s) => `<tr>
+              <td><strong>${esc(s.name)}</strong></td>
+              <td><div>${esc(s.shopCode)}</div><code style="font-size:11px;color:var(--muted)">${esc(s.schemaName)}</code></td>
+              <td>${esc(s.ownerName)}<div style="font-size:11px;color:var(--muted)">${esc(s.ownerEmail)}</div></td>
+              <td><strong>${esc((s.subscriptionPlan || 'trial').toUpperCase())}</strong></td>
+              <td><span class="badge badge-${esc(s.subscriptionStatus)}">${esc(s.subscriptionStatus.toUpperCase())}</span></td>
+              <td>${fmtDate(s.expiryDate)}</td>
+              <td style="white-space:nowrap">
+                <button class="btn btn-ok btn-sm" onclick="updateShop('${s.id}','active',1)">+1 Bln</button>
+                ${s.subscriptionStatus === 'active'
+                  ? `<button class="btn btn-danger btn-sm" onclick="updateShop('${s.id}','suspended')">Suspend</button>`
+                  : `<button class="btn btn-ok btn-sm" onclick="updateShop('${s.id}','active')">Aktifkan</button>`}
+              </td>
+            </tr>`).join('')}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    async function createShop(e) {
+      e.preventDefault();
+      await api('/api/super-admin/shops', {
+        method: 'POST',
+        body: JSON.stringify({
+          shopName: document.getElementById('nsName').value,
+          shopCode: document.getElementById('nsCode').value || undefined,
+          ownerName: document.getElementById('nsOwner').value,
+          email: document.getElementById('nsEmail').value,
+          username: document.getElementById('nsUser').value,
+          password: document.getElementById('nsPass').value,
+          plan: document.getElementById('nsPlan').value,
+        }),
+      });
+      await loadStats(); loadTab();
+    }
+
+    async function updateShop(id, status, extendMonths) {
+      await api(`/api/super-admin/shops/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, ...(extendMonths ? { extendMonths } : {}) }),
+      });
+      await loadStats(); loadTab();
+    }
+
+    async function renderPayments(root) {
+      const [shops, payments] = await Promise.all([api('/api/super-admin/shops'), api('/api/super-admin/payments')]);
+      root.innerHTML = `
+        <div class="card" style="margin-bottom:16px">
+          <h4 style="margin-bottom:12px">Catat Pembayaran Langganan (Otomatis Perpanjang Masa Aktif)</h4>
+          <form onsubmit="recordPayment(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end">
+            <div class="field" style="margin:0"><label>Toko</label><select id="pShop">${shops.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+            <div class="field" style="margin:0"><label>Paket</label><select id="pPlan"><option value="basic">Basic</option><option value="pro">Pro</option><option value="enterprise">Enterprise</option></select></div>
+            <div class="field" style="margin:0"><label>Nominal (Rp)</label><input id="pAmount" type="number" required value="99000" /></div>
+            <div class="field" style="margin:0"><label>Durasi (Bulan)</label><input id="pMonths" type="number" required value="1" min="1" /></div>
+            <div class="field" style="margin:0"><label>Referensi</label><input id="pRef" placeholder="TF-BCA-..." /></div>
+            <button type="submit" class="btn btn-primary">Simpan & Aktifkan</button>
+          </form>
+        </div>
+        <div class="card">
+          <table><thead><tr><th>Toko</th><th>Paket</th><th>Nominal</th><th>Durasi</th><th>Referensi</th><th>Tanggal</th></tr></thead>
+          <tbody>${payments.map((p) => `<tr>
+            <td><strong>${esc(p.shopName)}</strong></td><td>${esc(p.plan.toUpperCase())}</td>
+            <td>${fmtRp(p.amount)}</td><td>${p.durationMonths} bln</td><td>${esc(p.reference || '-')}</td><td>${fmtDate(p.paidAt)}</td>
+          </tr>`).join('') || '<tr><td colspan="6" style="color:var(--muted)">Belum ada riwayat pembayaran.</td></tr>'}</tbody></table>
+        </div>
+      `;
+    }
+
+    async function recordPayment(e) {
+      e.preventDefault();
+      await api('/api/super-admin/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          shopId: document.getElementById('pShop').value,
+          plan: document.getElementById('pPlan').value,
+          amount: Number(document.getElementById('pAmount').value),
+          durationMonths: Number(document.getElementById('pMonths').value),
+          reference: document.getElementById('pRef').value,
+        }),
+      });
+      await loadStats(); loadTab();
+    }
+
+    async function renderSettings(root) {
+      const cfg = await api('/api/super-admin/settings');
+      root.innerHTML = `
+        <div class="card" style="max-width:680px">
+          <h4 style="margin-bottom:6px">Pengaturan Server & Mode Platform SaaS</h4>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:16px">Atur apakah aplikasi berjalan di Cloud SaaS (Vercel + Neon) atau server VPS sendiri, serta sembunyikan pengaturan server dari halaman login pelanggan.</p>
+          <div id="setMsg" class="alert alert-ok hidden"></div>
+          <form onsubmit="saveSettings(event)">
+            <div class="field"><label>Nama Platform</label><input id="stName" value="${esc(cfg.platformName)}" /></div>
+            <div class="field"><label>Mode Server</label><select id="stMode">
+              <option value="cloud_saas" ${cfg.deploymentMode === 'cloud_saas' ? 'selected' : ''}>Cloud SaaS (Vercel + Neon PostgreSQL)</option>
+              <option value="vps" ${cfg.deploymentMode === 'vps' ? 'selected' : ''}>VPS / Self-Hosted Server</option>
+            </select></div>
+            <div class="field"><label>URL API Cloud SaaS (Vercel)</label><input id="stCloudUrl" value="${esc(cfg.apiBaseUrl)}" placeholder="https://abadijaya-flax.vercel.app" /></div>
+            <div class="field"><label>URL Server VPS (dipakai jika mode VPS aktif)</label><input id="stVpsUrl" value="${esc(cfg.vpsBaseUrl)}" placeholder="https://api.domain-vps-anda.com" /></div>
+            <div class="field"><label>Masa Trial Default (Hari)</label><input id="stTrial" type="number" min="1" value="${cfg.defaultTrialDays}" /></div>
+            <div class="field"><label>Banner Pengumuman di Layar Login</label><input id="stBanner" value="${esc(cfg.announcementBanner)}" placeholder="Kosongkan jika tidak ada pengumuman" /></div>
+            <div class="switch-row">
+              <div><strong style="font-size:13px">Tampilkan pilihan server di halaman login pelanggan</strong><div style="font-size:11px;color:var(--muted)">Matikan agar halaman login pelanggan SaaS terlihat bersih dan profesional.</div></div>
+              <input id="stShowServer" type="checkbox" ${cfg.showServerConfigOnLogin ? 'checked' : ''} style="width:20px;height:20px" />
+            </div>
+            <div class="switch-row" style="margin-bottom:16px">
+              <div><strong style="font-size:13px">Mode Maintenance</strong><div style="font-size:11px;color:var(--muted)">Tampilkan pemberitahuan perawatan sistem.</div></div>
+              <input id="stMaint" type="checkbox" ${cfg.maintenanceMode ? 'checked' : ''} style="width:20px;height:20px" />
+            </div>
+            <button type="submit" class="btn btn-primary">Simpan Pengaturan Platform</button>
+          </form>
+        </div>
+      `;
+    }
+
+    async function saveSettings(e) {
+      e.preventDefault();
+      await api('/api/super-admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          platformName: document.getElementById('stName').value,
+          deploymentMode: document.getElementById('stMode').value,
+          apiBaseUrl: document.getElementById('stCloudUrl').value,
+          vpsBaseUrl: document.getElementById('stVpsUrl').value,
+          defaultTrialDays: Number(document.getElementById('stTrial').value || 14),
+          announcementBanner: document.getElementById('stBanner').value,
+          showServerConfigOnLogin: document.getElementById('stShowServer').checked,
+          maintenanceMode: document.getElementById('stMaint').checked,
+        }),
+      });
+      const m = document.getElementById('setMsg');
+      m.textContent = 'Pengaturan platform & server berhasil disimpan!';
+      m.classList.remove('hidden');
+    }
+
+    init();
+  </script>
+</body>
+</html>

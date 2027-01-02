@@ -35,6 +35,11 @@ const loginSchema = z.object({
 router.post('/register-shop', async (req, res, next) => {
   try {
     const body = registerShopSchema.parse(req.body);
+    if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
+      const err = new Error('JWT_SECRET belum dikonfigurasi di server.');
+      err.status = 500;
+      throw err;
+    }
     const shopCode = body.shopCode
       ? sanitizeShopCode(body.shopCode)
       : sanitizeShopCode(generateShopCode(body.shopName));

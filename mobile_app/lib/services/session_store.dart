@@ -9,8 +9,10 @@ class SessionStore {
   static const String _keyShop = 'shop_info';
   static const String _keyUser = 'user_info';
   static const String _keyDemoMode = 'demo_mode';
+  static const String _keyAdminToken = 'super_admin_jwt_token';
+  static const String _keyAdminInfo = 'super_admin_info';
 
-  static const String defaultBaseUrl = 'https://pos-percetakan-saas.vercel.app';
+  static const String defaultBaseUrl = 'https://abadijaya-flax.vercel.app';
 
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
 
@@ -75,5 +77,33 @@ class SessionStore {
     await prefs.remove(_keyShop);
     await prefs.remove(_keyUser);
     await prefs.remove(_keyDemoMode);
+  }
+
+  Future<String?> getSuperAdminToken() => _secureStorage.read(key: _keyAdminToken);
+
+  Future<void> saveSuperAdminSession({
+    required String token,
+    required Map<String, dynamic> admin,
+  }) async {
+    await _secureStorage.write(key: _keyAdminToken, value: token);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyAdminInfo, jsonEncode(admin));
+  }
+
+  Future<Map<String, dynamic>?> getSuperAdminInfo() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyAdminInfo);
+    if (raw == null) return null;
+    try {
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> clearSuperAdminSession() async {
+    await _secureStorage.delete(key: _keyAdminToken);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyAdminInfo);
   }
 }

@@ -35,8 +35,27 @@ CREATE TABLE IF NOT EXISTS public.subscription_payments (
     shop_id UUID NOT NULL REFERENCES public.shops(id) ON DELETE CASCADE,
     plan VARCHAR(30) NOT NULL,
     amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    duration_months INT NOT NULL DEFAULT 1,
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     reference VARCHAR(100),
+    notes TEXT,
     paid_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS public.platform_settings (
+    key VARCHAR(80) PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO public.platform_settings (key, value) VALUES
+    ('deployment_mode', 'cloud_saas'),
+    ('api_base_url', 'https://abadijaya-flax.vercel.app'),
+    ('vps_base_url', ''),
+    ('show_server_config_on_login', 'false'),
+    ('default_trial_days', '14'),
+    ('maintenance_mode', 'false'),
+    ('announcement_banner', ''),
+    ('platform_name', 'POS Percetakan SaaS')
+ON CONFLICT (key) DO NOTHING;

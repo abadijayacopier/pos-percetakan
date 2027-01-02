@@ -195,10 +195,15 @@ class _PosScreenState extends State<PosScreen> {
       );
       setState(() => _cart.clear());
       if (mounted) {
+        final isOffline = tx['offlineQueued'] == true;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Transaksi ${tx['invoiceNumber'] ?? 'berhasil'} tersimpan!'),
-            backgroundColor: AppTheme.success,
+            content: Text(
+              isOffline
+                  ? 'Tersimpan offline (${tx['invoiceNumber']}). Akan otomatis disinkronkan saat online!'
+                  : 'Transaksi ${tx['invoiceNumber'] ?? 'berhasil'} tersimpan!',
+            ),
+            backgroundColor: isOffline ? AppTheme.warning : AppTheme.success,
           ),
         );
       }

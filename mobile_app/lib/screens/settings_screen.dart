@@ -4,12 +4,14 @@ import '../services/api_service.dart';
 import '../services/app_updater.dart';
 import '../theme/app_theme.dart';
 import '../widgets/update_dialog.dart';
+import 'team_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final ApiService api;
   final ShopInfo shop;
   final UserInfo user;
   final VoidCallback onLogout;
+  final VoidCallback? onSyncComplete;
 
   const SettingsScreen({
     super.key,
@@ -17,6 +19,7 @@ class SettingsScreen extends StatefulWidget {
     required this.shop,
     required this.user,
     required this.onLogout,
+    this.onSyncComplete,
   });
 
   @override
@@ -24,9 +27,10 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  String _serverUrl = '';
   String _appVersion = '-';
   bool _isDemo = false;
+  int _pendingSync = 0;
+  bool _syncing = false;
   String? _healthStatus;
 
   @override
@@ -36,56 +40,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _load() async {
-    final url = await widget.api.store.getBaseUrl();
     final demo = await widget.api.store.isDemoMode();
     final ver = await AppUpdater.getCurrentVersionLabel();
+    final pending = await widget.api.offlineStore.getPendingCount();
     if (mounted) {
       setState(() {
-        _serverUrl = url;
         _isDemo = demo;
         _appVersion = ver;
+        _pendingSync = pending;
       });
     }
   }
 
   Future<void> _testConnection() async {
-    setState(() => _healthStatus = 'Memeriksa koneksi Vercel & Neon...');
+    setState(() => _healthStatus = 'Memeriksa koneksi server...');
     try {
       final res = await widget.api.checkHealth();
-      setState(() => _healthStatus = 'Terhubung • Database: ${res['database']} (${res['isolation'] ?? 'ok'})');
+      setState(() => _healthStatus = 'Online • Database: ${res['database']} (${res['isolation'] ?? 'ok'})');
     } catch (e) {
-      setState(() => _healthStatus = 'Gagal terhubung: $e');
+      setState(() => _healthStatus = 'Offline / gagal terhubung: $e');
     }
   }
 
-  Future<void> _editServerUrl() async {
-    final ctrl = TextEditingController(text: _serverUrl);
-    final saved = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('URL Server Vercel'),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(hintText: 'https://nama-project.vercel.app'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Simpan')),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (saved != null && saved.isNotEmpty) {
-      await widget.api.store.setBaseUrl(saved);
-      await _load();
+  Future<void> _syncNow() async {
+    setState(() => _syncing = true);
+    try {
+      final res = await widget.api.syncPendingQueue();
+      if (mounted) {
+        setState(() => _pendingSync = res.remaining);
+        widget.onSyncComplete?.call();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              res.synced > 0
+                  ? '${res.synced} data offline berhasil disinkronkan ke server!'
+                  : (res.remaining > 0 ? 'Belum terhubung (${res.remaining} tertunda).' : 'Semua data sudah sinkron.'),
+            ),
+            backgroundColor: res.remaining == 0 ? AppTheme.success : AppTheme.warning,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final role = widget.user.role.toLowerCase();
+    final canManageTeam = role == 'owner' || role == 'admin';
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Akun & Koneksi SaaS')),
+      appBar: AppBar(title: const Text('Akun & Sinkronisasi')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -108,8 +114,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(widget.shop.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                            Text('${widget.user.name} (${widget.user.role})',
-                                style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+                            Text(
+                              '${widget.user.name} (${widget.user.role.toUpperCase()})',
+                              style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                            ),
                           ],
                         ),
                       ),
@@ -117,8 +125,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const Divider(height: 24),
                   _InfoRow(label: 'Kode Toko', value: widget.shop.shopCode),
-                  _InfoRow(label: 'Schema Database Neon', value: widget.shop.schemaName),
-                  _InfoRow(label: 'Mode', value: _isDemo ? 'Demo Offline' : 'SaaS Cloud (Vercel + Neon)'),
+                  _InfoRow(label: 'Schema Database', value: widget.shop.schemaName),
+                  _InfoRow(label: 'Mode', value: _isDemo ? 'Demo Offline' : 'SaaS Cloud (Online & Offline)'),
                   _InfoRow(label: 'Paket', value: widget.shop.subscriptionPlan.toUpperCase()),
                 ],
               ),
@@ -128,17 +136,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Card(
             child: Column(
               children: [
+                if (canManageTeam) ...[
+                  ListTile(
+                    leading: const Icon(Icons.groups_rounded, color: AppTheme.primary),
+                    title: const Text('Tim & Hak Akses'),
+                    subtitle: const Text('Kelola kasir, desainer, operator & admin toko'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => TeamScreen(api: widget.api, currentUserId: widget.user.id),
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                ],
                 ListTile(
-                  leading: const Icon(Icons.cloud_outlined, color: AppTheme.primary),
-                  title: const Text('Server API Vercel'),
-                  subtitle: Text(_serverUrl),
-                  trailing: TextButton(onPressed: _editServerUrl, child: const Text('Ubah')),
+                  leading: Icon(
+                    Icons.sync_rounded,
+                    color: _pendingSync > 0 ? AppTheme.warning : AppTheme.success,
+                  ),
+                  title: const Text('Sinkronkan Data Offline'),
+                  subtitle: Text(
+                    _pendingSync > 0
+                        ? '$_pendingSync transaksi/SPK menunggu dikirim ke server'
+                        : 'Semua data sudah tersinkron dengan server',
+                  ),
+                  trailing: _syncing
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : null,
+                  onTap: _syncing ? null : _syncNow,
                 ),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.monitor_heart_outlined, color: AppTheme.success),
-                  title: const Text('Cek Koneksi Vercel & Neon'),
-                  subtitle: Text(_healthStatus ?? 'Ketuk untuk memverifikasi /api/health'),
+                  title: const Text('Cek Status Koneksi'),
+                  subtitle: Text(_healthStatus ?? 'Ketuk untuk memverifikasi server'),
                   onTap: _testConnection,
                 ),
                 const Divider(height: 1),

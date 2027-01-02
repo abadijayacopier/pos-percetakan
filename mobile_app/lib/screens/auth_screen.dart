@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import 'super_admin_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   final ApiService api;
@@ -20,6 +21,8 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   bool _isRegister = false;
   bool _loading = false;
+  bool _showServerOnLogin = false;
+  String? _announcement;
   String? _error;
   String _serverUrl = '';
 
@@ -34,12 +37,24 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   void initState() {
     super.initState();
-    _loadServerUrl();
+    _loadPlatformConfig();
   }
 
-  Future<void> _loadServerUrl() async {
+  Future<void> _loadPlatformConfig() async {
     final url = await widget.api.store.getBaseUrl();
     if (mounted) setState(() => _serverUrl = url);
+    try {
+      final cfg = await widget.api.getPlatformConfig();
+      if (mounted) {
+        setState(() {
+          _showServerOnLogin = cfg['showServerConfigOnLogin'] == true;
+          final banner = cfg['announcementBanner']?.toString() ?? '';
+          _announcement = banner.isEmpty ? null : banner;
+        });
+      }
+    } catch (_) {
+      // Keep default clean SaaS login (server config hidden) when offline
+    }
   }
 
   @override
@@ -59,25 +74,14 @@ class _AuthScreenState extends State<AuthScreen> {
     final saved = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Server API Vercel'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Masukkan URL deployment Vercel dari folder saas-api agar APK terhubung ke database Neon.',
-              style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                labelText: 'URL API',
-                hintText: 'https://nama-project.vercel.app',
-              ),
-            ),
-          ],
+        title: const Text('Server API'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'URL Server',
+            hintText: 'https://abadijaya-flax.vercel.app',
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
@@ -91,12 +95,7 @@ class _AuthScreenState extends State<AuthScreen> {
     ctrl.dispose();
     if (saved != null && saved.isNotEmpty) {
       await widget.api.store.setBaseUrl(saved);
-      await _loadServerUrl();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('URL Server Vercel berhasil disimpan.')),
-        );
-      }
+      await _loadPlatformConfig();
     }
   }
 
@@ -171,7 +170,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                                 ),
                                 Text(
-                                  'Beda toko, beda schema database Neon',
+                                  'Online & Offline • Sinkron Web & APK',
                                   style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                                 ),
                               ],
@@ -179,6 +178,20 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                         ],
                       ),
+                      if (_announcement != null) ...[
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.info.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            _announcement!,
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF075985)),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 18),
                       SegmentedButton<bool>(
                         segments: const [
@@ -208,7 +221,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         controller: _shopCodeCtrl,
                         decoration: InputDecoration(
                           labelText: _isRegister ? 'Kode Toko (opsional, unik)' : 'Kode Toko',
-                          hintText: 'contoh: abadi_jaya',
+                          hintText: 'contoh: abadi_jaya_copier',
                           prefixIcon: const Icon(Icons.storage_outlined),
                         ),
                       ),
@@ -289,34 +302,43 @@ class _AuthScreenState extends State<AuthScreen> {
                         icon: const Icon(Icons.play_circle_outline),
                         label: const Text('Coba Mode Demo (Offline)'),
                       ),
-                      const Divider(height: 28),
-                      InkWell(
-                        onTap: _editServerUrl,
-                        borderRadius: BorderRadius.circular(10),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.cloud_outlined, size: 18, color: AppTheme.textSecondary),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _serverUrl.isEmpty ? 'Atur Server API Vercel' : _serverUrl,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                      if (_showServerOnLogin) ...[
+                        const Divider(height: 24),
+                        InkWell(
+                          onTap: _editServerUrl,
+                          borderRadius: BorderRadius.circular(10),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.cloud_outlined, size: 18, color: AppTheme.textSecondary),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _serverUrl,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                  ),
                                 ),
-                              ),
-                              const Text(
-                                'Ubah',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.primary,
+                                const Text(
+                                  'Ubah',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.primary),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
+                      ],
+                      const SizedBox(height: 10),
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => SuperAdminScreen(api: widget.api)),
+                          ).then((_) => _loadPlatformConfig());
+                        },
+                        icon: const Icon(Icons.admin_panel_settings_outlined, size: 16),
+                        label: const Text('Panel Pemilik Platform', style: TextStyle(fontSize: 12)),
                       ),
                     ],
                   ),

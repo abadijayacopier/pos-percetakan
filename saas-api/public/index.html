@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>POS Percetakan SaaS — Web App</title>
+  <style>
+    :root {
+      --primary: #137fec;
+      --primary-dark: #0b5fb8;
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+    button, input, select, textarea { font-family: inherit; font-size: 14px; }
+    .hidden { display: none !important; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; border-radius: 10px; border: 1px solid transparent; font-weight: 600; cursor: pointer; transition: .15s; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-outline { background: #fff; color: var(--primary); border-color: var(--primary); }
+    .btn-ghost { background: transparent; color: var(--muted); border-color: var(--border); }
+    .btn-danger { background: #fee2e2; color: var(--danger); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 12px; font-weight: 600; color: var(--muted); }
+    .field input, .field select, .field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--text); outline: none; }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--primary); }
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    .badge-info { background: #e0f2fe; color: #075985; }
+    .badge-muted { background: #f1f5f9; color: #475569; }
+    /* Auth */
+    .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .auth-card { width: 100%; max-width: 440px; padding: 28px; }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+    .brand-icon { width: 44px; height: 44px; border-radius: 12px; background: #e8f2fd; color: var(--primary); display: grid; place-items: center; font-size: 22px; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; background: #eef2f6; padding: 4px; border-radius: 10px; margin-bottom: 18px; }
+    .tabs button { padding: 8px; border: none; background: transparent; border-radius: 8px; font-weight: 600; color: var(--muted); cursor: pointer; }
+    .tabs button.active { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+    .alert { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; }
+    .alert-err { background: #fee2e2; color: #991b1b; }
+    .alert-info { background: #e0f2fe; color: #075985; }
+    /* App Shell */
+    .shell { display: grid; grid-template-columns: 230px 1fr; min-height: 100vh; }
+    .sidebar { background: #fff; border-right: 1px solid var(--border); padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .nav-btn { width: 100%; text-align: left; padding: 10px 12px; border-radius: 10px; border: none; background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 10px; }
+    .nav-btn.active { background: #e8f2fd; color: var(--primary); }
+    .main { display: flex; flex-direction: column; min-width: 0; }
+    .topbar { background: #fff; border-bottom: 1px solid var(--border); padding: 14px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .content { padding: 20px; max-width: 1200px; width: 100%; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .kpi-val { font-size: 22px; font-weight: 800; margin-top: 6px; }
+    .kpi-lbl { font-size: 12px; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    .pos-grid { display: grid; grid-template-columns: 1fr 340px; gap: 16px; }
+    .prod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; }
+    .prod-item { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 12px; cursor: pointer; transition: .12s; }
+    .prod-item:hover { border-color: var(--primary); transform: translateY(-1px); }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    @media (max-width: 860px) {
+      .shell { grid-template-columns: 1fr; }
+      .sidebar { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 8px; }
+      .nav-btn { width: auto; white-space: nowrap; }
+      .pos-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <!-- AUTH VIEW -->
+  <div id="authView" class="auth-wrap">
+    <div class="card auth-card">
+      <div class="brand">
+        <div class="brand-icon">🖨️</div>
+        <div>
+          <h2 id="platformTitle">POS Percetakan SaaS</h2>
+          <p style="font-size:12px;color:var(--muted)">Tersinkron penuh dengan Aplikasi Android APK</p>
+        </div>
+      </div>
+
+      <div id="announcementBox" class="alert alert-info hidden"></div>
+      <div id="authError" class="alert alert-err hidden"></div>
+
+      <div class="tabs">
+        <button id="tabLogin" class="active" onclick="switchAuthTab(false)">Masuk Toko</button>
+        <button id="tabRegister" onclick="switchAuthTab(true)">Daftar Toko Baru</button>
+      </div>
+
+      <form id="authForm" onsubmit="handleAuth(event)">
+        <div id="registerFields" class="hidden">
+          <div class="field"><label>Nama Toko Percetakan</label><input id="shopName" placeholder="Contoh: Abadi Jaya Copier" /></div>
+          <div class="field"><label>Nama Pemilik</label><input id="ownerName" placeholder="Nama lengkap" /></div>
+          <div class="field"><label>Email Pemilik</label><input id="email" type="email" placeholder="email@toko.com" /></div>
+          <div class="field"><label>No. WhatsApp (opsional)</label><input id="phone" placeholder="0812..." /></div>
+        </div>
+        <div class="field"><label>Kode Toko</label><input id="shopCode" required placeholder="contoh: abadi_jaya_copier" /></div>
+        <div class="field"><label>Username</label><input id="username" required placeholder="admin" /></div>
+        <div class="field"><label>Password</label><input id="password" type="password" required placeholder="••••••" /></div>
+        <button type="submit" class="btn btn-primary" style="width:100%" id="authSubmitBtn">Masuk ke Dashboard</button>
+      </form>
+
+      <div style="margin-top:16px;text-align:center;font-size:12px;color:var(--muted)">
+        <a href="/admin" style="color:var(--primary);text-decoration:none;font-weight:600">Panel Pemilik Platform →</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP SHELL -->
+  <div id="appView" class="shell hidden">
+    <aside class="sidebar">
+      <div class="brand" style="padding:4px 8px 14px">
+        <div class="brand-icon" style="width:36px;height:36px;font-size:18px">🖨️</div>
+        <div style="min-width:0">
+          <div id="sideShopName" style="font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Toko</div>
+          <div id="sideRole" style="font-size:11px;color:var(--muted)"></div>
+        </div>
+      </div>
+      <div id="navLinks" style="display:flex;flex-direction:inherit;gap:4px;flex:1"></div>
+      <button class="nav-btn" onclick="logout()" style="color:var(--danger);margin-top:auto">🚪 Keluar</button>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div>
+          <h3 id="pageTitle">Ringkasan</h3>
+          <div id="pageSub" style="font-size:12px;color:var(--muted)"></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span id="connBadge" class="badge badge-ok">● Online</span>
+          <button class="btn btn-ghost btn-sm" onclick="refreshCurrent()">↻ Sinkron</button>
+        </div>
+      </header>
+      <main id="pageContent" class="content"></main>
+    </div>
+  </div>
+
+  <script>
+    const fmtRp = (n) => 'Rp ' + Math.round(Number(n || 0)).toLocaleString('id-ID');
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    const ROLE_MENUS = {
+      owner: ['dashboard', 'pos', 'spk', 'products', 'users', 'account'],
+      admin: ['dashboard', 'pos', 'spk', 'products', 'users', 'account'],
+      kasir: ['dashboard', 'pos', 'spk', 'account'],
+      desainer: ['spk', 'products', 'account'],
+      operator: ['spk', 'products', 'account'],
+    };
+    const MENU_META = {
+      dashboard: { icon: '📊', label: 'Ringkasan' },
+      pos: { icon: '🧾', label: 'Kasir / POS' },
+      spk: { icon: '🖨️', label: 'SPK / Order' },
+      products: { icon: '📦', label: 'Produk & Jasa' },
+      users: { icon: '👥', label: 'Tim & Akses' },
+      account: { icon: '⚙️', label: 'Akun' },
+    };
+    const SPK_LABELS = {
+      pending: 'Antrian', design: 'Desain', printing: 'Cetak',
+      finishing: 'Finishing', ready: 'Siap Ambil', picked_up: 'Selesai', cancelled: 'Batal'
+    };
+
+    let state = {
+      isRegister: false,
+      token: localStorage.getItem('saas_token'),
+      shop: JSON.parse(localStorage.getItem('saas_shop') || 'null'),
+      user: JSON.parse(localStorage.getItem('saas_user') || 'null'),
+      page: 'dashboard',
+      products: [],
+      cart: [],
+      spk: [],
+      users: [],
+    };
+
+    async function api(path, opts = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      if (state.token) headers.Authorization = `Bearer ${state.token}`;
+      const res = await fetch(path, { ...opts, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || `Error HTTP ${res.status}`);
+      return data;
+    }
+
+    function setOnlineBadge() {
+      const el = document.getElementById('connBadge');
+      if (navigator.onLine) {
+        el.className = 'badge badge-ok'; el.textContent = '● Online';
+      } else {
+        el.className = 'badge badge-warn'; el.textContent = '● Offline (Cache)';
+      }
+    }
+    window.addEventListener('online', setOnlineBadge);
+    window.addEventListener('offline', setOnlineBadge);
+
+    async function loadPlatformConfig() {
+      try {
+        const cfg = await fetch('/api/platform/config').then((r) => r.json());
+        if (cfg.platformName) {
+          document.getElementById('platformTitle').textContent = cfg.platformName;
+          document.title = cfg.platformName + ' — Web App';
+        }
+        const box = document.getElementById('announcementBox');
+        if (cfg.announcementBanner) {
+          box.textContent = cfg.announcementBanner;
+          box.classList.remove('hidden');
+        }
+      } catch (_) {}
+    }
+
+    function switchAuthTab(isReg) {
+      state.isRegister = isReg;
+      document.getElementById('tabLogin').classList.toggle('active', !isReg);
+      document.getElementById('tabRegister').classList.toggle('active', isReg);
+      document.getElementById('registerFields').classList.toggle('hidden', !isReg);
+      document.getElementById('authSubmitBtn').textContent = isReg ? 'Buat Toko & Database Baru' : 'Masuk ke Dashboard';
+      document.getElementById('authError').classList.add('hidden');
+    }
+
+    async function handleAuth(e) {
+      e.preventDefault();
+      const errEl = document.getElementById('authError');
+      errEl.classList.add('hidden');
+      try {
+        const endpoint = state.isRegister ? '/api/auth/register-shop' : '/api/auth/login';
+        const payload = state.isRegister
+          ? {
+              shopName: document.getElementById('shopName').value,
+              shopCode: document.getElementById('shopCode').value,
+              ownerName: document.getElementById('ownerName').value,
+              email: document.getElementById('email').value,
+              phone: document.getElementById('phone').value,
+              username: document.getElementById('username').value,
+              password: document.getElementById('password').value,
+            }
+          : {
+              shopCode: document.getElementById('shopCode').value,
+              username: document.getElementById('username').value,
+              password: document.getElementById('password').value,
+            };
+        const data = await api(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+        state.token = data.token;
+        state.shop = data.shop;
+        state.user = data.user;
+        localStorage.setItem('saas_token', data.token);
+        localStorage.setItem('saas_shop', JSON.stringify(data.shop));
+        localStorage.setItem('saas_user', JSON.stringify(data.user));
+        showApp();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    }
+
+    function logout() {
+      state.token = null; state.shop = null; state.user = null; state.cart = [];
+      localStorage.removeItem('saas_token');
+      localStorage.removeItem('saas_shop');
+      localStorage.removeItem('saas_user');
+      document.getElementById('appView').classList.add('hidden');
+      document.getElementById('authView').classList.remove('hidden');
+    }
+
+    function allowedMenus() {
+      return ROLE_MENUS[state.user?.role] || ROLE_MENUS.kasir;
+    }
+
+    function renderNav() {
+      const menus = allowedMenus();
+      if (!menus.includes(state.page)) state.page = menus[0];
+      document.getElementById('navLinks').innerHTML = menus
+        .map((id) => `<button class="nav-btn ${state.page === id ? 'active' : ''}" onclick="navigate('${id}')">${MENU_META[id].icon} ${MENU_META[id].label}</button>`)
+        .join('');
+    }
+
+    function showApp() {
+      document.getElementById('authView').classList.add('hidden');
+      document.getElementById('appView').classList.remove('hidden');
+      document.getElementById('sideShopName').textContent = state.shop?.name || 'Toko';
+      document.getElementById('sideRole').textContent = `${state.user?.name || ''} • ${(state.user?.role || '').toUpperCase()}`;
+      setOnlineBadge();
+      renderNav();
+      refreshCurrent();
+    }
+
+    function navigate(page) {
+      state.page = page;
+      renderNav();
+      refreshCurrent();
+    }
+
+    async function refreshCurrent() {
+      const meta = MENU_META[state.page] || MENU_META.dashboard;
+      document.getElementById('pageTitle').textContent = meta.label;
+      document.getElementById('pageSub').textContent = `${state.shop?.name || ''} (${state.shop?.shopCode || ''})`;
+      const root = document.getElementById('pageContent');
+      root.innerHTML = '<div class="card" style="color:var(--muted)">Memuat data...</div>';
+
+      try {
+        if (state.page === 'dashboard') await renderDashboard(root);
+        else if (state.page === 'pos') await renderPos(root);
+        else if (state.page === 'spk') await renderSpk(root);
+        else if (state.page === 'products') await renderProducts(root);
+        else if (state.page === 'users') await renderUsers(root);
+        else if (state.page === 'account') renderAccount(root);
+      } catch (err) {
+        root.innerHTML = `<div class="alert alert-err">${esc(err.message)}</div>`;
+      }
+    }
+
+    async function renderDashboard(root) {
+      const d = await api('/api/dashboard');
+      root.innerHTML = `
+        <div class="grid-4">
+          <div class="card"><div class="kpi-lbl">Omzet Hari Ini</div><div class="kpi-val" style="color:var(--primary)">${fmtRp(d.revenueToday)}</div></div>
+          <div class="card"><div class="kpi-lbl">Transaksi Hari Ini</div><div class="kpi-val">${d.transactionsToday}</div></div>
+          <div class="card"><div class="kpi-lbl">SPK Aktif</div><div class="kpi-val" style="color:var(--warning)">${d.activeSpk}</div></div>
+          <div class="card"><div class="kpi-lbl">Stok Menipis</div><div class="kpi-val" style="color:var(--danger)">${d.lowStockCount}</div></div>
+        </div>
+        <div class="card">
+          <h4 style="margin-bottom:12px">SPK Aktif Terbaru</h4>
+          ${(d.recentSpk || []).length === 0 ? '<p style="color:var(--muted);font-size:13px">Belum ada SPK aktif.</p>' : `
+          <table><thead><tr><th>No. SPK</th><th>Produk</th><th>Pelanggan</th><th>Status</th><th>Total</th></tr></thead>
+          <tbody>${d.recentSpk.map((s) => `<tr>
+            <td><strong>${esc(s.spk_number || s.spkNumber)}</strong></td>
+            <td>${esc(s.product_name || s.productName)}</td>
+            <td>${esc(s.customer_name || s.customerName)}</td>
+            <td><span class="badge badge-info">${esc(SPK_LABELS[s.status] || s.status)}</span></td>
+            <td>${fmtRp(s.total_amount ?? s.totalAmount)}</td>
+          </tr>`).join('')}</tbody></table>`}
+        </div>
+      `;
+    }
+
+    async function renderPos(root) {
+      state.products = await api('/api/products');
+      localStorage.setItem('cache_products', JSON.stringify(state.products));
+      drawPos(root);
+    }
+
+    function drawPos(root) {
+      const total = state.cart.reduce((s, c) => s + c.product.sellPrice * c.qty, 0);
+      root.innerHTML = `
+        <div class="pos-grid">
+          <div class="prod-grid">
+            ${state.products.map((p, i) => `
+              <div class="prod-item" onclick="addCart(${i})">
+                <div style="font-size:26px;margin-bottom:6px">${esc(p.emoji || '📄')}</div>
+                <div style="font-weight:700;font-size:13px">${esc(p.name)}</div>
+                <div style="color:var(--primary);font-weight:700;font-size:12px;margin-top:4px">${fmtRp(p.sellPrice)}/${esc(p.unit)}</div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="card">
+            <h4 style="margin-bottom:10px">Keranjang (${state.cart.reduce((s, c) => s + c.qty, 0)})</h4>
+            ${state.cart.length === 0 ? '<p style="color:var(--muted);font-size:13px;margin:16px 0">Klik produk untuk menambahkan.</p>' : state.cart.map((c, idx) => `
+              <div class="row-between" style="padding:8px 0;border-bottom:1px solid var(--border)">
+                <div><div style="font-weight:600;font-size:13px">${esc(c.product.name)}</div><div style="font-size:12px;color:var(--muted)">${fmtRp(c.product.sellPrice * c.qty)}</div></div>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <button class="btn btn-ghost btn-sm" onclick="chgQty(${idx},-1)">-</button>
+                  <strong>${c.qty}</strong>
+                  <button class="btn btn-ghost btn-sm" onclick="chgQty(${idx},1)">+</button>
+                </div>
+              </div>
+            `).join('')}
+            <div class="row-between" style="margin:14px 0"><strong>Total</strong><strong style="font-size:18px;color:var(--primary)">${fmtRp(total)}</strong></div>
+            <div class="field"><label>Pelanggan</label><input id="txCustomer" value="Pelanggan Umum" /></div>
+            <div class="field"><label>Metode</label><select id="txMethod"><option value="cash">Tunai</option><option value="qris">QRIS</option><option value="transfer">Transfer</option><option value="debit">Debit</option></select></div>
+            <div class="field"><label>Dibayar / DP (Rp)</label><input id="txPaid" type="number" value="${total}" /></div>
+            <button class="btn btn-primary" style="width:100%" ${state.cart.length === 0 ? 'disabled' : ''} onclick="checkout()">Simpan Transaksi</button>
+          </div>
+        </div>
+      `;
+    }
+    function addCart(idx) {
+      const p = state.products[idx];
+      const existing = state.cart.find((c) => c.product.id === p.id);
+      if (existing) existing.qty += 1; else state.cart.push({ product: p, qty: 1 });
+      drawPos(document.getElementById('pageContent'));
+    }
+    function chgQty(idx, delta) {
+      state.cart[idx].qty += delta;
+      if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1);
+      drawPos(document.getElementById('pageContent'));
+    }
+    async function checkout() {
+      const res = await api('/api/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerName: document.getElementById('txCustomer').value || 'Pelanggan Umum',
+          paymentMethod: document.getElementById('txMethod').value,
+          paidAmount: Number(document.getElementById('txPaid').value || 0),
+          items: state.cart.map((c) => ({ productId: c.product.id, productName: c.product.name, unit: c.product.unit, qty: c.qty, unitPrice: c.product.sellPrice })),
+        }),
+      });
+      state.cart = [];
+      alert(`Transaksi ${res.invoiceNumber} berhasil disimpan!`);
+      drawPos(document.getElementById('pageContent'));
+    }
+
+    async function renderSpk(root) {
+      const res = await api('/api/spk');
+      state.spk = res.data || [];
+      root.innerHTML = `
+        <div class="card">
+          <div class="row-between" style="margin-bottom:14px"><h4>Antrian SPK (${state.spk.length})</h4></div>
+          <table><thead><tr><th>No. SPK</th><th>Produk</th><th>Pelanggan</th><th>Total / Sisa</th><th>Status</th></tr></thead>
+          <tbody>${state.spk.map((s) => `<tr>
+            <td><strong>${esc(s.spkNumber)}</strong></td>
+            <td>${esc(s.productName)} (${s.productQty} ${esc(s.productUnit)})</td>
+            <td>${esc(s.customerName)}</td>
+            <td>${fmtRp(s.totalAmount)}<div style="font-size:11px;color:${s.remainingAmount > 0 ? 'var(--warning)' : 'var(--success)'}">${s.remainingAmount > 0 ? 'Sisa ' + fmtRp(s.remainingAmount) : 'LUNAS'}</div></td>
+            <td><select onchange="updateSpkStatus('${s.id}', this.value)" style="padding:6px;border-radius:8px;border:1px solid var(--border)">
+              ${Object.entries(SPK_LABELS).map(([k, v]) => `<option value="${k}" ${s.status === k ? 'selected' : ''}>${v}</option>`).join('')}
+            </select></td>
+          </tr>`).join('')}</tbody></table>
+        </div>
+      `;
+    }
+    async function updateSpkStatus(id, status) {
+      await api(`/api/spk/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      refreshCurrent();
+    }
+
+    async function renderProducts(root) {
+      const canEdit = ['owner', 'admin'].includes(state.user?.role);
+      const list = await api('/api/products');
+      root.innerHTML = `
+        <div class="card">
+          <div class="row-between" style="margin-bottom:14px"><h4>Daftar Produk & Jasa (${list.length})</h4></div>
+          <table><thead><tr><th>Kode</th><th>Nama</th><th>Kategori</th><th>Harga Jual</th><th>Stok</th></tr></thead>
+          <tbody>${list.map((p) => `<tr>
+            <td>${esc(p.code)}</td>
+            <td>${esc(p.emoji || '📄')} <strong>${esc(p.name)}</strong></td>
+            <td>${esc(p.categoryName || '-')}</td>
+            <td>${fmtRp(p.sellPrice)}/${esc(p.unit)}</td>
+            <td>${p.isService ? '<span class="badge badge-info">Jasa</span>' : `${p.stock} ${esc(p.unit)}`}</td>
+          </tr>`).join('')}</tbody></table>
+          ${canEdit ? '' : '<p style="margin-top:10px;font-size:12px;color:var(--muted)">Mode baca saja untuk role Anda.</p>'}
+        </div>
+      `;
+    }
+
+    async function renderUsers(root) {
+      const list = await api('/api/users');
+      root.innerHTML = `
+        <div class="card" style="margin-bottom:16px">
+          <h4 style="margin-bottom:12px">Tambah Staf & Hak Akses</h4>
+          <form onsubmit="addUser(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end">
+            <div class="field" style="margin:0"><label>Nama</label><input id="uName" required /></div>
+            <div class="field" style="margin:0"><label>Username</label><input id="uUsername" required /></div>
+            <div class="field" style="margin:0"><label>Password</label><input id="uPassword" type="password" required minlength="6" /></div>
+            <div class="field" style="margin:0"><label>Role</label><select id="uRole">
+              <option value="kasir">Kasir</option><option value="desainer">Desainer</option>
+              <option value="operator">Operator Cetak</option><option value="admin">Admin Toko</option>
+            </select></div>
+            <button type="submit" class="btn btn-primary">+ Tambah</button>
+          </form>
+        </div>
+        <div class="card">
+          <table><thead><tr><th>Nama</th><th>Username</th><th>Role</th><th>Status</th><th>Aksi</th></tr></thead>
+          <tbody>${list.map((u) => `<tr>
+            <td><strong>${esc(u.name)}</strong></td>
+            <td>${esc(u.username)}</td>
+            <td><span class="badge badge-info">${esc(u.role.toUpperCase())}</span></td>
+            <td><span class="badge ${u.isActive ? 'badge-ok' : 'badge-muted'}">${u.isActive ? 'Aktif' : 'Nonaktif'}</span></td>
+            <td>${u.id === state.user.id ? '-' : `<button class="btn btn-danger btn-sm" onclick="delUser('${u.id}')">Hapus</button>`}</td>
+          </tr>`).join('')}</tbody></table>
+        </div>
+      `;
+    }
+    async function addUser(e) {
+      e.preventDefault();
+      await api('/api/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('uName').value,
+          username: document.getElementById('uUsername').value,
+          password: document.getElementById('uPassword').value,
+          role: document.getElementById('uRole').value,
+        }),
+      });
+      refreshCurrent();
+    }
+    async function delUser(id) {
+      if (!confirm('Hapus staf ini?')) return;
+      await api(`/api/users/${id}`, { method: 'DELETE' });
+      refreshCurrent();
+    }
+
+    function renderAccount(root) {
+      root.innerHTML = `
+        <div class="card" style="max-width:520px">
+          <h4 style="margin-bottom:12px">Informasi Toko & Akun</h4>
+          <p style="font-size:13px;margin-bottom:6px"><strong>Toko:</strong> ${esc(state.shop?.name)}</p>
+          <p style="font-size:13px;margin-bottom:6px"><strong>Kode Toko:</strong> ${esc(state.shop?.shopCode)}</p>
+          <p style="font-size:13px;margin-bottom:6px"><strong>Schema Database:</strong> <code>${esc(state.shop?.schemaName)}</code></p>
+          <p style="font-size:13px;margin-bottom:6px"><strong>Pengguna:</strong> ${esc(state.user?.name)} (${esc((state.user?.role || '').toUpperCase())})</p>
+        </div>
+      `;
+    }
+
+    loadPlatformConfig();
+    if (state.token && state.shop && state.user) showApp();
+  </script>
+</body>
+</html>
